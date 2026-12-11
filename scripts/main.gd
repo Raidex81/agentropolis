@@ -36,6 +36,10 @@ var known_states := {}
 var t := 0.0
 
 func _ready() -> void:
+	# shader settings added after 1.0.0 must also exist when an older installed app loads a newer update pack
+	var have := RenderingServer.global_shader_parameter_get_list()
+	for g in ["info_mode", "focus_on", "night"]:
+		if not have.has(StringName(g)): RenderingServer.global_shader_parameter_add(g, RenderingServer.GLOBAL_VAR_TYPE_FLOAT, 0.0)
 	mobile = OS.has_feature("mobile")
 	bug_re.compile(BUG)
 	data = JSON.parse_string(FileAccess.get_file_as_string("res://data/city.json"))
