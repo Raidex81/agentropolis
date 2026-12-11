@@ -582,29 +582,42 @@ func _minimap() -> void:
 	mini_vp.add_child(mini_cam)
 	mini_vp.size = Vector2i(int(300.0 * (X1 - X0) / (2 * H)), 300)
 
+## A new version is out: its plane takes off from its own city's airport (or the capital's) with its name.
 func take_off(repo: String, tag: String) -> void:
+	var name := ""; var col := Color.WHITE; var from: Dictionary = idx.get("aeroporto", {})
 	var a: Dictionary = data.apps.get(repo, {})
-	if a.is_empty() or not idx.has("aeroporto"): return
-	var ap: Dictionary = idx.aeroporto
-	var p := bld._plane(self, Vector3(ap.x + 15, 0.3, ap.z + 36), Geo.col(a.color), 1.0)
-	p.rotation.y = PI
-	var l := Geo.label("%s %s" % [a.name, tag.trim_prefix("v")], Color("#ffe8b0"), 44, 12); l.position = Vector3(0, 6, 0); p.add_child(l)
-	flights.append({"p": p, "t": 0.0, "h": 0.0})
-	ui.toast("%s %s is out: its plane is taking off from the airport." % [a.name, tag], 7.0)
+	if not a.is_empty():
+		name = str(a.name); col = Geo.col(a.color)
+	elif shared and shared.release_targets.has(repo):
+		var t: Dictionary = shared.release_targets[repo]
+		name = t.name; col = t.color
+		if idx.has(t.airport): from = idx[t.airport]
+	else: return
+	if from.is_empty(): return
+	var capital: bool = from.get("key", "") == "aeroporto"
+	# the capital's planes roll down its runway; a friend's plane rolls out from the front of its airport
+	var start := Vector3(from.x + 15, 0.3, from.z + 36) if capital else Vector3(from.x, 0.4, from.z + float(from.pad[1]) / 2.0 + 4.0)
+	var dir := 1.0 if capital else -1.0
+	var p := bld._plane(self, start, col, 1.0)
+	p.rotation.y = PI if capital else 0.0
+	var l := Geo.label("%s %s" % [name, tag.trim_prefix("v")], Color("#ffe8b0"), 44, 12); l.position = Vector3(0, 6, 0); p.add_child(l)
+	flights.append({"p": p, "t": 0.0, "h": 0.0, "z0": start.z, "dir": dir})
+	ui.toast("%s %s is out: its plane is taking off%s." % [name, tag, "" if capital else " from %s" % str(from.get("city_name", "its city"))], 7.0)
 
 func _step_flights(dt: float) -> void:
 	for f in flights.duplicate():
 		f.t += dt
 		var p: Node3D = f.p
+		var d: float = f.dir
 		if f.t < 5.0:
-			p.position.z = idx.aeroporto.z + 36 - 1.8 * f.t * f.t
+			p.position.z = f.z0 - d * 1.8 * f.t * f.t
 		else:
 			var k: float = f.t - 5.0
 			f.h += dt * minf(0.3, k * 0.12)
 			var sp := 13.0 + 2 * k
-			p.position.x -= sin(f.h) * sp * dt; p.position.z -= cos(f.h) * sp * dt
+			p.position.x -= sin(f.h) * sp * dt * d; p.position.z -= cos(f.h) * sp * dt * d
 			p.position.y = 0.3 + 0.35 * k * k / (1 + k * 0.08)
-			p.rotation = Vector3(-minf(0.3, k * 0.2), PI + f.h, minf(0.5, k * 0.15))
+			p.rotation = Vector3(-minf(0.3, k * 0.2) * d, (PI if d > 0 else 0.0) + f.h, minf(0.5, k * 0.15))
 		if f.t > 24.0:
 			p.queue_free(); flights.erase(f)
 
@@ -621,6 +634,7 @@ func _shots(dt: float) -> void:
 				rig._t = rig.target; rig._yaw = rig.yaw; rig._pitch = rig.pitch; rig._dist = rig.dist
 			if a == "--info": ui.info_btn.button_pressed = true
 			if a == "--plane": take_off("riftgate", "v2.0.18"); flights[-1].t = 9.0
+			if a.begins_with("--plane="): take_off(a.substr(8), "v9.9"); flights[-1].t = float(OS.get_environment("PLANE_T") if OS.get_environment("PLANE_T") != "" else "3")
 			if a == "--night": set_night(true)
 			if a == "--upd": ui.show_update("1.1.3")
 			if a.begins_with("--open="): open(a.substr(7))

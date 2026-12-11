@@ -426,7 +426,8 @@ func _editor(b: Dictionary) -> void:
 	w_s.editable = mine; d_s.editable = mine
 	var url_e := _field("Its page (https://…)", str(d.get("url", "")), "https://")
 	var dl_e := _field("Download (https://…)", str(d.get("download", "")), "https://")
-	var repo_e := _field("GitHub repository (owner/name)", str(d.get("repo", "")), "owner/name")
+	var repo_e := _field("GitHub repository (owner/name) — a plane takes off at each new release", str(d.get("repo", "")), "owner/name")
+	var vu_e := _field("Version file (https://…/latest.json with \"version\"), for apps updated outside GitHub", str(d.get("version_url", "")), "https://")
 	var shares := {}
 	if mine:
 		var others: Array = []
@@ -441,8 +442,8 @@ func _editor(b: Dictionary) -> void:
 	save.pressed.connect(func():
 		var nd := {"name": name_e.text.strip_edges(), "kind": kind_e.text.strip_edges(), "desc": desc_e.text.strip_edges(),
 			"category": SharedMap.CATEGORIES[cat_o.selected], "arch": SharedMap.ARCHS[arch_o.selected], "color": "#" + col_b.color.to_html(false),
-			"h": h_s.value, "url": url_e.text.strip_edges(), "download": dl_e.text.strip_edges(), "repo": repo_e.text.strip_edges()}
-		for u in [nd.url, nd.download]:
+			"h": h_s.value, "url": url_e.text.strip_edges(), "download": dl_e.text.strip_edges(), "repo": repo_e.text.strip_edges(), "version_url": vu_e.text.strip_edges()}
+		for u in [nd.url, nd.download, nd.version_url]:
 			if u != "" and not str(u).begins_with("https://"): toast("Links must start with https://", 5.0); return
 		if nd.name == "": toast("Give it a name.", 4.0); return
 		if mine:

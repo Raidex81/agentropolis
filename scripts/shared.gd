@@ -46,6 +46,7 @@ var anchors: Array = []   # "city-<slot>" points in the index, where shared-proj
 var moved := {}           # capital key -> the same project in a friend's city
 var cache := {}           # id -> the full city, as last downloaded
 var anims_of := {}        # id -> moving parts of that city's models
+var release_targets := {} # "gh:owner/name" or "url:https://…" -> {name, color, airport}: whose plane takes off where
 
 static var _order: Array = []
 
@@ -232,9 +233,30 @@ func _take(cs: Array, full: Array, bs: Array, ls: Array) -> void:
 		var id := str(l.get("city_id", ""))
 		if cache.has(id): cache[id].links.append(l)
 
+## Friends' apps whose new versions make a plane take off: from their city's airport, or the capital's.
+func _watch_releases() -> void:
+	release_targets = {}
+	for id in cities:
+		var c: Dictionary = cities[id]
+		if int(c.slot) == 0: continue
+		var airport := ""
+		for d in c.buildings:
+			var k := str(d.key).to_lower(); var nm := str(d.get("name", "")).to_lower()
+			if k in ["aeroporto", "airport"] or nm.contains("aeroporto") or nm.contains("airport"): airport = gkey(int(c.slot), str(d.key)); break
+		for d in c.buildings:
+			if not (str(d.get("category", "app")) in ["app", "version"]): continue
+			var col := Color.html(str(d.color)) if Color.html_is_valid(str(d.get("color", ""))) else Color("#5b7fa6")
+			var t := {"name": str(d.name), "color": col, "airport": airport if airport != "" else "aeroporto"}
+			var repo := str(d.get("repo", "")).to_lower()
+			if repo != "" and not release_targets.has("gh:" + repo): release_targets["gh:" + repo] = t
+			var vu := str(d.get("version_url", ""))
+			if vu.begins_with("https://") and not release_targets.has("url:" + vu): release_targets["url:" + vu] = t
+	if main.feed: main.feed.watch = release_targets
+
 func _publish() -> void:
 	cities = cache
 	if ui and ui.edit_btn: ui.edit_btn.visible = not me.is_empty()
+	_watch_releases()
 	city_links = {}
 	for id in cache: city_links[id] = cache[id].links
 	draw()
@@ -940,7 +962,8 @@ Write ONE JSON file, exactly in this format:
       "model": { "parts": [ … ], "groups": { … } },
       "url": "https://… the app's page (or empty)",
       "download": "https://… where to download it (or empty)",
-      "repo": "owner/name on GitHub (or empty)",
+      "repo": "owner/name on GitHub (or empty) — when it publishes a new release, a plane with the app's name takes off from my city's airport (a building with the key "aeroporto" or "airport"), or from the capital's",
+      "version_url": "https://… a small public JSON file with a \"version\" field, for an app that updates itself outside GitHub (or empty); everyone's Agentropolis reads it every 30 minutes",
       "parent": "key of the main app, for its sections and versions (or empty)",
       "shared_with": ["capital"]
     }

@@ -17,21 +17,32 @@ const REPOS := {"riftgate": "Raidex81/riftgate", "daybook": "Raidex81/daybook", 
 
 var rows: Array = []
 var online := false
-var last_tags := {}
+var last_tags := {}       # what was seen last: repo or version address -> version
+var etags := {}           # GitHub's "nothing new" markers, so unchanged checks don't use up its limit
+var watch := {}           # friends' apps: "gh:owner/name" or "url:https://…" -> what to show
 var _agents_t := 0.0
 var _rel_t := 5.0
 var _upd_t := 20.0
-var _rel_queue: Array = []
+var _turn := 0
+var _url_next := {}       # version address -> when it may be checked again (seconds, app clock)
+var _clock := 0.0
+const GH_EVERY := 75.0    # one GitHub check every 75 s, whatever the number of apps (GitHub allows 60 an hour)
+const URL_EVERY := 1800.0 # an app's own version file at most every 30 min
+const URL_MAX := 30
 
 func _ready() -> void:
 	if FileAccess.file_exists("user://tags.json"):
 		var j = JSON.parse_string(FileAccess.get_file_as_string("user://tags.json"))
 		if j is Dictionary: last_tags = j
+	if FileAccess.file_exists("user://etags.json"):
+		var e = JSON.parse_string(FileAccess.get_file_as_string("user://etags.json"))
+		if e is Dictionary: etags = e
 
 func _process(dt: float) -> void:
+	_clock += dt
 	_agents_t -= dt; _rel_t -= dt; _upd_t -= dt
 	if _agents_t <= 0: _agents_t = 20.0; _get_agents()
-	if _rel_t <= 0: _rel_t = 900.0; _rel_queue = REPOS.keys(); _next_release()
+	if _rel_t <= 0: _rel_t = GH_EVERY; _next_release()
 	if _upd_t <= 0: _upd_t = 3600.0; _check_update()
 
 func _http() -> HTTPRequest:
@@ -48,23 +59,62 @@ func _get_agents() -> void:
 			online = true; rows = j; agents_changed.emit(rows))
 	h.request(SUPA, ["apikey: " + KEY, "Authorization: Bearer " + KEY])
 
+func _save() -> void:
+	var f := FileAccess.open("user://tags.json", FileAccess.WRITE)
+	if f: f.store_string(JSON.stringify(last_tags))
+	var g := FileAccess.open("user://etags.json", FileAccess.WRITE)
+	if g: g.store_string(JSON.stringify(etags))
+
+## Every 75 s: the next app in turn — first Alfredo's, then every friend's app that has a GitHub repository.
+## A version address of an app updated elsewhere is checked when its 30 minutes are up.
 func _next_release() -> void:
-	if _rel_queue.is_empty():
-		var f := FileAccess.open("user://tags.json", FileAccess.WRITE)
-		if f: f.store_string(JSON.stringify(last_tags))
-		return
-	var repo: String = _rel_queue.pop_front()
+	var list: Array = []
+	for k in REPOS: list.append(k)
+	for k in watch:
+		if str(k).begins_with("gh:") and not REPOS.values().has(str(k).substr(3)): list.append(k)
+	var n := 0
+	for k in watch:
+		if str(k).begins_with("url:") and n < URL_MAX:
+			n += 1
+			if _clock >= float(_url_next.get(k, 0.0)):
+				_url_next[k] = _clock + URL_EVERY
+				_check_url(k)
+				return
+	if list.is_empty(): return
+	_turn = (_turn + 1) % list.size()
+	var key: String = list[_turn]
+	var full: String = REPOS[key] if REPOS.has(key) else key.substr(3)
 	var h := _http()
+	h.request_completed.connect(func(res, code, hd, body):
+		h.queue_free()
+		if res != HTTPRequest.RESULT_SUCCESS or code != 200: return   # 304: nothing new (free); 404: no release yet
+		for line in hd:
+			if line.to_lower().begins_with("etag:"): etags[key] = line.substr(5).strip_edges()
+		var j = JSON.parse_string(body.get_string_from_utf8())
+		if j is Dictionary and j.has("tag_name") and not bool(j.get("draft", false)) and not bool(j.get("prerelease", false)):
+			var tag := str(j.tag_name).left(60)
+			if last_tags.has(key) and last_tags[key] != tag: released.emit(key, tag)
+			last_tags[key] = tag
+			_save())
+	var headers := ["Accept: application/vnd.github+json", "User-Agent: Agentropolis"]
+	if etags.has(key) and last_tags.has(key): headers.append("If-None-Match: " + str(etags[key]))
+	h.request("https://api.github.com/repos/%s/releases/latest" % full, headers)
+
+## An app that updates itself outside GitHub: a small public JSON file with its "version".
+func _check_url(key: String) -> void:
+	var url := key.substr(4)
+	if not url.begins_with("https://"): return
+	var h := _http(); h.body_size_limit = 16384; h.timeout = 15; h.max_redirects = 2
 	h.request_completed.connect(func(res, code, _hd, body):
 		h.queue_free()
-		if res == HTTPRequest.RESULT_SUCCESS and code == 200:
-			var j = JSON.parse_string(body.get_string_from_utf8())
-			if j is Dictionary and j.has("tag_name"):
-				var tag := str(j.tag_name)
-				if last_tags.has(repo) and last_tags[repo] != tag: released.emit(repo, tag)
-				last_tags[repo] = tag
-		_next_release())
-	h.request("https://api.github.com/repos/%s/releases/latest" % REPOS[repo], ["Accept: application/vnd.github+json", "User-Agent: Agentropolis"])
+		if res != HTTPRequest.RESULT_SUCCESS or code != 200: return
+		var j = JSON.parse_string(body.get_string_from_utf8())
+		if not (j is Dictionary) or not j.has("version"): return
+		var v := str(j.version).left(40)
+		if last_tags.has(key) and last_tags[key] != v: released.emit(key, v)
+		last_tags[key] = v
+		_save())
+	h.request(url, ["User-Agent: Agentropolis", "Accept: application/json"])
 
 func _check_update() -> void:
 	var h := _http()
