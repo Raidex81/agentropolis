@@ -4,6 +4,10 @@ Agentropolis is a shared map: friends' cities sit next to each other, each on it
 
 ## Who can change what
 
+- **Claude's agents work only for a city's owner**: you can send Claude requests about your own city's buildings, and about projects shared with you (with a consent box, since they are someone else's). Other people's apps are never touched, and a shared app is not covered by your automatic security checks: open its building and press **Security check** to have Claude review it by hand.
+- **Animations**: every city has its own cars, buses and people. Connections (roads of light) run between cities too: from a shared project to each city it is shared with, and from any building to any other city's building.
+- **A project that moves to its owner's city** (like the D&D app, which is Ivo's) leaves the capital: its connections go to its new place, and a sign on its old lot says where it went.
+
 - **Your city**: only you (your device keeps your city key). You add, move, change and remove its buildings, its streets and its connections.
 - **A shared project** (for example an app two friends make together): it stands in one city, and the cities it is shared with can change its name, text, look and links too.
 - **Everyone** can look at every city and click a building to open its page or download its app.
@@ -12,7 +16,10 @@ Agentropolis is a shared map: friends' cities sit next to each other, each on it
 
 ## Join, step by step
 
-1. Download Agentropolis: **[latest release](https://github.com/Raidex81/agentropolis/releases/latest)** — `Agentropolis-Windows.zip` for Windows (unzip, run `Agentropolis.exe`) or `Agentropolis.apk` for Android. It updates itself afterwards.
+1. Install Agentropolis from the **[latest release](https://github.com/Raidex81/agentropolis/releases/latest)**:
+   - **Windows:** download `Agentropolis-Windows.zip`, unzip it anywhere and run `Agentropolis.exe`. If Windows SmartScreen warns (the app is not signed), press **More info › Run anyway**.
+   - **Android:** open the release page on the phone, download `Agentropolis.apk` and open it; allow installing apps from your browser when asked.
+   - It updates itself afterwards: new versions download in the background and install on the next start.
 2. Get an invite code from a friend who is already on the map.
 3. In Agentropolis press **My city**, type the code, your city's name and your name, and press **Join the map**. You get your own plot next to the others.
 4. Bring your buildings:
@@ -27,7 +34,7 @@ Copy everything in the box (the app's **Copy the prompt for Claude** button copi
 ```text
 I want to put my city of apps into Agentropolis, a shared map where friends' cities sit next to each other (https://github.com/Raidex81/agentropolis). Make me the file my-city.json that Agentropolis imports.
 
-Read my city first: the page, app or files where my city of apps is drawn (its buildings, where they stand, their names and descriptions, the roads and the connections between them). If you can't find it, ask me where it is.
+Read my city first: the page, app or files where my city of apps is drawn — its buildings, where they stand, their names and descriptions, the roads, and EVERY connection between them (to my apps' sections and versions, to GitHub, Supabase, outside sources, and to anything of my friends'). If my city is a claude.ai artifact (a page made with Claude), read it with your artifact tools; if it is in a repository or a file, read it there. If you can't find it, ask me where it is.
 
 Write ONE JSON file, exactly in this format:
 {
@@ -65,9 +72,14 @@ Rules:
 - shared_with: for a project I share with someone already on the map, write their city's name, their first name, or "capital" for Alfredo. They can then edit that building's name, text, look and links too.
 - links: "a" is one of my buildings; "b" is one of mine, or another city's building written as "city name/key" (Alfredo's is "capital/key", e.g. capital/riftgate).
 - url and download must start with https://. Never put passwords, tokens, keys, e-mail addresses, home addresses, phone numbers or anything private in the file: everyone on the map can read it.
-- At most 300 buildings, 400 roads and 800 links.
+- Keep EVERY building and EVERY connection my city already has: one building per building, one link per connection (a road of light between two buildings), with the same names. Services such as GitHub, Supabase or an outside data source are buildings too (category service or source), so their connections are kept.
+- Keys: make them from the names (for example "riftgate", "github", "dnd"). If I already have a city in Agentropolis, keep the same keys, so the connections my friends made to my buildings stay.
+- At most 300 buildings, 400 roads and 800 links. If my city is bigger, keep the main apps, their connections and services first, and tell me what you left out.
 
-Give me the file to download (my-city.json) and check it is valid JSON. Then tell me, in short steps: open Agentropolis, press "My city", join with the invite code I got, and press "Import a city file" (or copy the file's text and press "Paste a city file").
+Give me the file to download (my-city.json) and check it is valid JSON. Then list what is in it (how many buildings and connections) and tell me, in short steps:
+1. Install Agentropolis if I don't have it: https://github.com/Raidex81/agentropolis/releases/latest — on Windows download Agentropolis-Windows.zip, unzip it and run Agentropolis.exe (if Windows SmartScreen warns, press "More info" › "Run anyway"); on Android download Agentropolis.apk on the phone and open it (allow installing apps from the browser when asked). It updates itself after that.
+2. In Agentropolis press "My city", type the invite code my friend gave me, my city's name and my name, and press "Join the map".
+3. Still in "My city", press "Paste a city file" after copying the whole text of my-city.json (or "Import a city file" and pick the file). My city appears on my plot.
 ```
 
 ## The city file

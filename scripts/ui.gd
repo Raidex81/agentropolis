@@ -175,6 +175,7 @@ func _on_search(t: String) -> void:
 	var q := t.strip_edges().to_lower()
 	if q.length() < 2: results.visible = false; return
 	for b in data.buildings:
+		if b.get("hidden", false): continue
 		var hay := ("%s %s %s" % [b.full, b.kind, b.desc]).to_lower()
 		if q in hay: _found.append(b.key)
 	_found.sort_custom(func(a, b): return (0 if q in idx[a].full.to_lower() else 1) < (0 if q in idx[b].full.to_lower() else 1))
@@ -233,12 +234,15 @@ func open(key: String, agents: Array, conns: Array) -> void:
 	var chip := _lbl("■ " + Buildings.CATS[cat].name + ((" · built as " + what) if what != "" else ""), 14, Buildings.CATS[cat].color)
 	d_body.add_child(chip)
 	d_body.add_child(_lbl(b.desc, 15, MUTE))
+	var owner_ok: bool = main.capital_mine()
+	if not owner_ok:
+		d_body.add_child(_lbl("This is Alfredo's city. Claude's agents work here only for him; you can look around and open its apps.", 13, MUTE))
 	# special buildings
-	if b.docs:
+	if b.docs and owner_ok:
 		d_body.add_child(_lbl("Documentation", 16, INK, true))
 		d_body.add_child(_lbl("Nothing happens here until you press the button. Then Claude creates or updates this app's documentation, and only that.", 14, MUTE))
 		var go := _btn("Create or update the documentation"); go.pressed.connect(func(): send.emit(key, "", "docs", "", _consent())); d_body.add_child(go)
-	if key == "studio":
+	if key == "studio" and owner_ok:
 		d_body.add_child(_lbl("Make a promo video", 16, INK, true))
 		var pickA := OptionButton.new(); pickA.add_theme_font_size_override("font_size", int(15 * scale_ui))
 		var keys: Array = []
@@ -276,7 +280,10 @@ func open(key: String, agents: Array, conns: Array) -> void:
 		d_body.add_child(_lbl("No agent is working here right now.", 14, MUTE))
 	for a in agents:
 		d_body.add_child(_lbl("● %s · %s · %s" % [str(a.kind), str(a.state), str(a.updated_at).substr(0, 16).replace("T", " ")], 14, WARM if a.state == "working" else MUTE))
-	# a request to Claude
+	# a request to Claude (only the city's owner)
+	if not owner_ok:
+		drawer.visible = true; tip.visible = false
+		return
 	d_body.add_child(_lbl("Ask Claude to work here", 16, INK, true))
 	var te := TextEdit.new(); te.custom_minimum_size = Vector2(0, 110 * scale_ui); te.placeholder_text = "E.g. make this section show the biggest discounts first"
 	te.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY; te.add_theme_font_size_override("font_size", int(15 * scale_ui)); d_body.add_child(te)
@@ -341,7 +348,23 @@ func _open_guest(key: String, b: Dictionary, conns: Array) -> void:
 			t.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 			t.pressed.connect(func(): pick.emit(other))
 			d_body.add_child(t)
-	if sh.can_edit(b): _editor(b)
+	if sh.can_edit(b):
+		var mine := str(b.city_id) == str(sh.me.id)
+		d_body.add_child(_lbl("Ask Claude to work here", 16, INK, true))
+		if not mine: d_body.add_child(_lbl("This is %s's app, shared with you. Claude works on it only when you send a request, and its security is not checked automatically: use Security check." % b.owner, 13, MUTE))
+		var te := TextEdit.new(); te.custom_minimum_size = Vector2(0, 100 * scale_ui); te.placeholder_text = "What should Claude do here?"
+		te.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY; te.add_theme_font_size_override("font_size", int(15 * scale_ui)); d_body.add_child(te)
+		var cb := CheckBox.new(); cb.text = "I consent to the changes in this request (%s agreed)" % b.owner; cb.visible = not mine; cb.add_theme_font_size_override("font_size", int(14 * scale_ui)); d_body.add_child(cb)
+		var row := HBoxContainer.new(); d_body.add_child(row)
+		var sb := _btn("Send to Claude"); sb.size_flags_horizontal = Control.SIZE_EXPAND_FILL; row.add_child(sb)
+		sb.pressed.connect(func():
+			if te.text.strip_edges().length() < 5: toast("Write what you want Claude to do."); return
+			main.send_guest(b, te.text.strip_edges(), "", cb.button_pressed); te.text = "")
+		if not mine:
+			var sc := _btn("Security check"); sc.size_flags_horizontal = Control.SIZE_EXPAND_FILL; row.add_child(sc)
+			sc.pressed.connect(func(): main.send_guest(b, "", "security", cb.button_pressed))
+		_editor(b)
+
 	elif not sh.me.is_empty() and int(sh.me.slot) == 0:
 		d_body.add_child(_lbl("Capital", 16, INK, true))
 		var rm := _btn("Remove %s from the map…" % b.city_name)
@@ -505,6 +528,7 @@ func open_city() -> void:
 	elif not c.is_empty():
 		var go := _btn("Go to my city"); d_body.add_child(go)
 		go.pressed.connect(func(): main.rig.fly_to(Vector3(SharedMap.center_of(slot).x, 0, SharedMap.center_of(slot).y), 330.0))
+		if c.buildings.is_empty(): _import_section(c)
 		var nm := _field("City name", str(c.name)); var ow := _field("Your name", str(c.owner_name))
 		d_body.add_child(_lbl("Border colour", 13, MUTE))
 		var col := ColorPickerButton.new(); col.color = Color.html(str(c.color)) if Color.html_is_valid(str(c.color)) else Color("#5b7fa6"); col.text = "Border colour"
@@ -523,21 +547,7 @@ func open_city() -> void:
 			var k := sh.gkey(slot, str(d.key))
 			var t := Button.new(); t.flat = true; t.alignment = HORIZONTAL_ALIGNMENT_LEFT; t.text = "· " + str(d.name); t.focus_mode = Control.FOCUS_NONE
 			t.add_theme_font_size_override("font_size", int(14 * scale_ui)); t.pressed.connect(func(): pick.emit(k)); d_body.add_child(t)
-		d_body.add_child(_lbl("Bring your city from elsewhere", 16, INK, true))
-		d_body.add_child(_lbl("Copy the prompt, give it to Claude with your city's page or app, and import the file it makes (it replaces your city here).", 13, MUTE))
-		var cp := _btn("Copy the prompt for Claude"); d_body.add_child(cp)
-		cp.pressed.connect(func():
-			DisplayServer.clipboard_set(SharedMap.PROMPT); toast("Prompt copied: paste it in Claude.", 5.0))
-		var row := HBoxContainer.new(); d_body.add_child(row)
-		var imf := _btn("Import a city file"); var imp := _btn("Paste a city file")
-		for x in [imf, imp]: x.size_flags_horizontal = Control.SIZE_EXPAND_FILL; row.add_child(x)
-		imf.pressed.connect(func(): _file_dialog(false, "Your city file", "my-city.json", func(p): sh.import_city(FileAccess.get_file_as_string(p))))
-		imp.pressed.connect(func(): sh.import_city(DisplayServer.clipboard_get()))
-		var ex := _btn("Save my city as a file"); d_body.add_child(ex)
-		ex.pressed.connect(func(): _file_dialog(true, "Save your city", "my-city.json", func(p):
-			var f := FileAccess.open(p, FileAccess.WRITE)
-			if f: f.store_string(sh.export_city()); toast("Saved.", 3.0)
-			else: toast("Could not write there.", 5.0)))
+		if not c.buildings.is_empty(): _import_section(c)
 	# shared with me
 	var mine_sh: Array = []
 	for b in main.data.buildings:
@@ -594,3 +604,29 @@ func _join(code: String, name_: String, owner: String, color: String) -> void:
 		sh.refresh_now()
 		if int(r.slot) > 0: main.rig.fly_to(Vector3(SharedMap.center_of(int(r.slot)).x, 0, SharedMap.center_of(int(r.slot)).y), 330.0)
 		open_city())
+
+func _import_section(c: Dictionary) -> void:
+	var sh: SharedMap = main.shared
+	var empty: bool = c.buildings.is_empty()
+	d_body.add_child(_lbl("Import your city" if empty else "Bring your city from elsewhere", 18 if empty else 16, WARM if empty else INK, true))
+	if empty:
+		d_body.add_child(_lbl("1. Press Copy the prompt for Claude.\n2. In Claude, paste it and give Claude your city (your city page or app).\n3. Claude gives you my-city.json: copy all its text and press Paste a city file (or save it and press Import a city file).\nYour buildings, their places, links and connections come in as they are.", 14, INK))
+	else:
+		d_body.add_child(_lbl("Copy the prompt, give it to Claude with your city's page or app, and import the file it makes (it replaces your city here; keep the same keys and the connections others made to your buildings stay).", 13, MUTE))
+	var cp := _btn("Copy the prompt for Claude"); d_body.add_child(cp)
+	cp.pressed.connect(func():
+		DisplayServer.clipboard_set(SharedMap.PROMPT); toast("Prompt copied: paste it in Claude.", 5.0))
+	var row := HBoxContainer.new(); d_body.add_child(row)
+	var imf := _btn("Import a city file"); var imp := _btn("Paste a city file")
+	for x in [imf, imp]:
+		x.size_flags_horizontal = Control.SIZE_EXPAND_FILL; row.add_child(x)
+	imf.pressed.connect(func(): _file_dialog(false, "Your city file", "my-city.json", func(p): sh.import_city(FileAccess.get_file_as_string(p))))
+	imp.pressed.connect(func(): sh.import_city(DisplayServer.clipboard_get()))
+	var ex := _btn("Save my city as a file"); d_body.add_child(ex)
+	ex.pressed.connect(func(): _file_dialog(true, "Save your city", "my-city.json", func(p): _write_file(p, sh.export_city())))
+
+func _write_file(path: String, txt: String) -> void:
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	if f:
+		f.store_string(txt); toast("Saved.", 3.0)
+	else: toast("Could not write there.", 5.0)

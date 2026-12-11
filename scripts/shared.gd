@@ -18,6 +18,9 @@ const ARCHS := ["tower", "house", "mall", "gift", "hub", "datacenter", "cinema",
 	"hospital", "pyramid", "fortress", "twin", "cubes", "vault", "restaurant", "factory", "silos", "slab", "twist"]
 const ARCH_NAMES := {"tower": "a glass tower", "house": "a house with a tiled roof"}
 const CATEGORIES := ["app", "section", "version", "docs", "source", "service", "project"]
+## Capital buildings that are someone else's project: when that project stands in its owner's
+## city, the capital's copy is taken away and its roads of connections go there instead.
+const CAPITAL_REPOS := {"dnd": "bpython91/dnd-character-sheet-creation"}
 const LINK_TYPES := ["apps", "code", "release", "data", "mail", "sec", "source", "agents", "section", "platform", "docs", "promo", "fire"]
 
 var main: Node3D
@@ -38,6 +41,9 @@ var poll_t := 0.5
 var busy_put := false
 var put_again := false
 var mock := ""
+var traffics := {}        # id -> Traffic of that city (its own cars and people)
+var anchors: Array = []   # "city-<slot>" points in the index, where shared-project connections start
+var moved := {}           # capital key -> the same project in a friend's city
 
 static var _order: Array = []
 
@@ -97,6 +103,7 @@ func _ready() -> void:
 		if j is Dictionary: _apply(j.cities, j.buildings, j.links); status = {"founder_open": "--founder" in OS.get_cmdline_user_args(), "cities": j.cities.size()}
 
 func _process(dt: float) -> void:
+	for tr in traffics.values(): tr.step(dt)
 	if mock != "": return
 	poll_t -= dt
 	if poll_t <= 0:
@@ -179,6 +186,7 @@ func draw() -> void:
 		if c.slot == 0 or nodes.has(id): continue
 		_draw_city(c); drawn_sig[id] = _city_sig(c); changed = true
 	if changed or frontier == null:
+		_find_moved()
 		_draw_frontiers()
 		_draw_links()
 		_hide_outskirts()
@@ -191,7 +199,7 @@ func _undraw(id: String) -> void:
 	for k in keys_of.get(id, []): main.remove_building(k)
 	keys_of.erase(id)
 	if nodes.has(id): nodes[id].free()
-	nodes.erase(id); drawn_sig.erase(id)
+	nodes.erase(id); drawn_sig.erase(id); traffics.erase(id)
 	main.bld.prune()
 
 func gkey(slot: int, key: String) -> String:
@@ -231,6 +239,17 @@ static func _seg_hits(a: Vector2, b: Vector2, r: Rect2) -> bool:
 	for i in range(11):
 		if r.has_point(a.lerp(b, i / 10.0)): return true
 	return false
+
+## Streets as single straight pieces joined at named crossings, the way the traffic drives them.
+func _traffic_roads(roads: Array) -> Array:
+	var out: Array = []
+	var nk := func(p: Vector2) -> String: return "p:%d:%d" % [roundi(p.x), roundi(p.y)]
+	for pts in roads:
+		for i in range(1, pts.size()):
+			var a: Vector2 = pts[i - 1]; var b: Vector2 = pts[i]
+			if a.distance_to(b) < 4.0: continue
+			out.append({"pts": [[a.x, a.y], [b.x, b.y]], "ends": [nk.call(a), nk.call(b)], "drive": false, "street": "h"})
+	return out
 
 func _nodes_of(roads: Array) -> Array:
 	var out: Array = []
@@ -276,6 +295,22 @@ func _draw_city(c: Dictionary) -> void:
 		ks.append(k)
 	Geo.add(G, Geo.commit(pads), Geo.ground(3), Vector3.ZERO, Vector3.ZERO, false)
 	keys_of[c.id] = ks
+	# life in the streets: its own cars, buses and people
+	var tr_roads := _traffic_roads(roads)
+	if tr_roads.size() >= 2:
+		var mobile := OS.has_feature("mobile")
+		var w := World.new(G, {"R": 0, "xMin": 0, "HALF": 0.0, "RIVER_X": 0.0}, null)
+		var tr := Traffic.new(G, {"roads": tr_roads}, w)
+		tr.rng.seed = 100 + slot
+		tr.build(mini(tr_roads.size(), 10 if mobile else 28), mini(tr_roads.size() * 2, 16 if mobile else 50))
+		traffics[c.id] = tr
+	# an empty plot says what to do
+	if c.buildings.is_empty():
+		var own := str(c.id) == str(me.get("id", ""))
+		var e := Geo.label("YOUR PLOT" if own else "%s'S PLOT" % str(c.owner_name).to_upper(), Color("#ffe08a"), 64, 12)
+		e.pixel_size = 0.0008; e.position = Vector3(ctr.x, 5, ctr.y)
+		var e2 := Geo.label("Click here, or press My city › Paste your city file" if own else "Their city is on its way", Color(0.9, 0.93, 1.0), 32, 8)
+		e2.pixel_size = e.pixel_size; e2.offset = Vector2(0, -64); e.add_child(e2); G.add_child(e)
 	# its name, high above the middle of the plot, so you always know whose city it is
 	var l := Geo.label(str(c.name).to_upper(), col.lightened(0.45), 72, 14)
 	l.pixel_size = 0.0009; l.position = Vector3(ctr.x, 58, ctr.y)
@@ -450,17 +485,55 @@ func _id_of(slot: int) -> String:
 		if int(cities[id].slot) == slot: return id
 	return ""
 
+func _find_moved() -> void:
+	moved = {}
+	for k in CAPITAL_REPOS:
+		for id in cities:
+			var c: Dictionary = cities[id]
+			if int(c.slot) == 0: continue
+			for d in c.buildings:
+				if str(d.get("repo", "")).to_lower() == CAPITAL_REPOS[k]: moved[k] = gkey(int(c.slot), str(d.key))
+	main.set_moved(moved)
+
 func _draw_links() -> void:
 	if links and links.node: links.node.free()
+	for a in anchors: main.idx.erase(a)
+	anchors = []
 	var all: Array = []
+	# where each city's shared-project connections start: the capital's city hall, or the middle of a friend's plot
+	var anchor_of := {}
+	for id in cities:
+		var s := int(cities[id].slot)
+		if s == 0:
+			if main.idx.has("agentropolis"): anchor_of[id] = "agentropolis"
+			continue
+		var k := "city-%d" % s; var ctr := center_of(s)
+		main.idx[k] = {"key": k, "name": str(cities[id].name), "full": "%s (%s's city)" % [cities[id].name, cities[id].owner_name], "x": ctr.x, "z": ctr.y, "y0": 0.0, "top": 36.0, "sub": false}
+		anchors.append(k); anchor_of[id] = k
+	for id in cities:
+		var c: Dictionary = cities[id]
+		for d in c.buildings:
+			for sid in c.shared.get(str(d.key), []):
+				if anchor_of.has(sid): all.append({"a": anchor_of[sid], "b": gkey(int(c.slot), str(d.key)), "type": "shared", "note": "Shared project of %s and %s" % [c.owner_name, cities[sid].owner_name if cities.has(sid) else "?"]})
+	# the capital's connections to a project that moved to its owner's city now go there
+	for l in main.data.links:
+		var a := str(l.a).split(":")[0]; var b := str(l.b).split(":")[0]
+		if moved.has(a) and not main.idx.get(b, {}).get("hidden", false): all.append({"a": moved[a], "b": b, "type": l.type, "note": l.note})
+		elif moved.has(b) and not main.idx.get(a, {}).get("hidden", false): all.append({"a": a, "b": moved[b], "type": l.type, "note": l.note})
 	for id in city_links:
 		var c: Dictionary = cities[id]
 		for l in city_links[id]:
 			var a := _end_key(c, str(l.a)); var b := _end_key(c, str(l.b))
 			if a != "" and b != "" and main.idx.has(a) and main.idx.has(b):
 				all.append({"a": a, "b": b, "type": str(l.type), "note": str(l.get("note", ""))})
+	var seen := {}
+	var uniq: Array = []
+	for l in all:
+		var k1 := "%s|%s|%s" % [l.a, l.b, l.type]; var k2 := "%s|%s|%s" % [l.b, l.a, l.type]
+		if seen.has(k1) or seen.has(k2): continue
+		seen[k1] = true; uniq.append(l)
 	links = Links.new(main)
-	links.build({"links": all}, main.idx)
+	links.build({"links": uniq}, main.idx)
 
 func _hide_outskirts() -> void:
 	var o := main.get_node_or_null("Outskirts")
@@ -615,7 +688,7 @@ func _has_key(c: Dictionary, k: String) -> bool:
 
 const PROMPT := """I want to put my city of apps into Agentropolis, a shared map where friends' cities sit next to each other (https://github.com/Raidex81/agentropolis). Make me the file my-city.json that Agentropolis imports.
 
-Read my city first: the page, app or files where my city of apps is drawn (its buildings, where they stand, their names and descriptions, the roads and the connections between them). If you can't find it, ask me where it is.
+Read my city first: the page, app or files where my city of apps is drawn — its buildings, where they stand, their names and descriptions, the roads, and EVERY connection between them (to my apps' sections and versions, to GitHub, Supabase, outside sources, and to anything of my friends'). If my city is a claude.ai artifact (a page made with Claude), read it with your artifact tools; if it is in a repository or a file, read it there. If you can't find it, ask me where it is.
 
 Write ONE JSON file, exactly in this format:
 {
@@ -653,6 +726,11 @@ Rules:
 - shared_with: for a project I share with someone already on the map, write their city's name, their first name, or "capital" for Alfredo. They can then edit that building's name, text, look and links too.
 - links: "a" is one of my buildings; "b" is one of mine, or another city's building written as "city name/key" (Alfredo's is "capital/key", e.g. capital/riftgate).
 - url and download must start with https://. Never put passwords, tokens, keys, e-mail addresses, home addresses, phone numbers or anything private in the file: everyone on the map can read it.
-- At most 300 buildings, 400 roads and 800 links.
+- Keep EVERY building and EVERY connection my city already has: one building per building, one link per connection (a road of light between two buildings), with the same names. Services such as GitHub, Supabase or an outside data source are buildings too (category service or source), so their connections are kept.
+- Keys: make them from the names (for example "riftgate", "github", "dnd"). If I already have a city in Agentropolis, keep the same keys, so the connections my friends made to my buildings stay.
+- At most 300 buildings, 400 roads and 800 links. If my city is bigger, keep the main apps, their connections and services first, and tell me what you left out.
 
-Give me the file to download (my-city.json) and check it is valid JSON. Then tell me, in short steps: open Agentropolis, press "My city", join with the invite code I got, and press "Import a city file" (or copy the file's text and press "Paste a city file")."""
+Give me the file to download (my-city.json) and check it is valid JSON. Then list what is in it (how many buildings and connections) and tell me, in short steps:
+1. Install Agentropolis if I don't have it: https://github.com/Raidex81/agentropolis/releases/latest — on Windows download Agentropolis-Windows.zip, unzip it and run Agentropolis.exe (if Windows SmartScreen warns, press "More info" › "Run anyway"); on Android download Agentropolis.apk on the phone and open it (allow installing apps from the browser when asked). It updates itself after that.
+2. In Agentropolis press "My city", type the invite code my friend gave me, my city's name and my name, and press "Join the map".
+3. Still in "My city", press "Paste a city file" after copying the whole text of my-city.json (or "Import a city file" and pick the file). My city appears on my plot."""

@@ -233,6 +233,41 @@ func remove_building(key: String) -> void:
 		info_discs.erase(b.disc); b.disc.free()
 	data.buildings.erase(b); idx.erase(key)
 
+## The capital's copy of a project that now stands in its owner's city is taken away (with its
+## sections), and a sign on its lot says where it went.
+var moved_signs := {}
+func set_moved(m: Dictionary) -> void:
+	var hide := {}
+	for k in m:
+		hide[k] = true
+		for b in data.buildings:
+			if str(b.get("parent", "")) == k: hide[b.key] = true
+	for b in data.buildings:
+		if b.has("city_slot"): continue
+		var h := hide.has(b.key)
+		if bool(b.get("hidden", false)) == h: continue
+		b["hidden"] = h
+		if is_instance_valid(b.node): b.node.visible = not h
+		if labels.has(b.key): labels[b.key].visible = not h
+	for k in moved_signs.keys():
+		if not m.has(k):
+			moved_signs[k].free(); moved_signs.erase(k)
+	for k in m:
+		if moved_signs.has(k) or not idx.has(k) or not idx.has(m[k]): continue
+		var b: Dictionary = idx[k]; var to: Dictionary = idx[m[k]]
+		var l := Geo.label("%s → NOW IN %s" % [str(b.name).to_upper(), str(to.city_name).to_upper()], Color("#ffd84a"), 40, 10)
+		l.pixel_size = 0.0006; l.position = Vector3(b.x, 6, b.z)
+		add_child(l); moved_signs[k] = l
+	links.hidden_keys = hide
+	_apply_focus()
+
+## Claude's agents work only for the city's owner: on the capital, only on the device that holds
+## the capital's key (or before the shared map has a capital at all).
+func capital_mine() -> bool:
+	if shared == null: return true
+	if not shared.me.is_empty(): return int(shared.me.slot) == 0
+	return shared._id_of(0) == ""
+
 func shared_changed() -> void:
 	_apply_focus()
 	if ui == null or ui.cur == "": return
@@ -261,6 +296,7 @@ func _ray_pick(pos: Vector2) -> String:
 	var from := rig.cam.project_ray_origin(pos); var dir := rig.cam.project_ray_normal(pos)
 	var best := ""; var bd := INF
 	for b in data.buildings:
+		if b.get("hidden", false): continue
 		var w: float = b.pad[0] * 0.8; var d: float = b.pad[1] * 0.8
 		if b.key == "aeroporto": w = 50; d = 84
 		var box := AABB(Vector3(b.x - w / 2, b.y0, b.z - d / 2), Vector3(w, float(b.top) + 1.0, d))
@@ -278,6 +314,9 @@ func _unhandled_input(e: InputEvent) -> void:
 			if shared and shared.mode != "":
 				shared.map_click(_ground_point(e.position), k)
 			elif k != "": open(k)
+			elif shared and not shared.me.is_empty():
+				var c := shared.my_city()
+				if not c.is_empty() and c.buildings.is_empty() and SharedMap.rect_of(int(c.slot)).has_point(_ground_point(e.position)): ui.open_city()
 	elif e is InputEventScreenTouch and not e.pressed and e.index == 0:
 		pass
 	elif e is InputEventMouseMotion:
@@ -289,6 +328,10 @@ var _last_mouse := Vector2(-1, -1)
 func open(key: String) -> void:
 	if not idx.has(key): return
 	var b: Dictionary = idx[key]
+	if key.begins_with("city-"):
+		rig.fly_to(Vector3(b.x, 0, b.z), 330.0); return
+	if b.get("hidden", false) and shared and shared.moved.has(key):
+		key = shared.moved[key]; b = idx[key]
 	focus_key = key; focus_cat = ""
 	_apply_focus()
 	rig.fly_to(Vector3(b.x, 0, b.z), clampf(float(b.top) * 3.2 + 30.0, 45.0, 160.0))
@@ -383,6 +426,32 @@ func _send(key: String, text: String, special: String, extra: String, consent: b
 	DisplayServer.clipboard_set(p)
 	OS.shell_open("https://claude.ai/new?q=" + p.uri_encode())
 	ui.toast("Claude is opening with your request ready (also copied). Send it there, and the agent will show up here when it starts.", 8.0)
+
+## A request to Claude about a building of the shared map (your own city, or a project shared with you).
+func send_guest(b: Dictionary, text: String, special: String, consent: bool) -> void:
+	var mine: bool = str(b.city_id) == str(shared.me.get("id", ""))
+	var me_c: Dictionary = shared.my_city()
+	var me_name := "the person sending this"
+	if not me_c.is_empty(): me_name = str(me_c.owner_name)
+	elif capital_mine(): me_name = "Alfredo"
+	var about := "\"%s\" (%s), in %s, %s's city on the Agentropolis shared map." % [b.name, b.kind, b.city_name, b.owner]
+	if str(b.desc) != "": about += "\nWhat it is: " + str(b.desc)
+	if str(b.repo) != "": about += "\nGitHub repository: " + str(b.repo)
+	if str(b.url) != "": about += "\nIts page: " + str(b.url)
+	if str(b.download) != "": about += "\nDownload: " + str(b.download)
+	var p := "You are an agent working for %s. They sent this from Agentropolis, about the project %s\n" % [me_name, about]
+	if not mine:
+		p += "\nThis project belongs to %s and is SHARED with %s. Work only on what is shared, only as far as their access to the repository allows (if there is no access, say so and write what to send to %s instead)." % [b.owner, me_name, b.owner]
+		if consent: p += "\nCONSENT: %s ticked \"I consent\" for this request only, saying the owner agreed. Do nothing beyond what it asks." % me_name
+		else: p += "\nNO CONSENT: change nothing at all. Only read, then describe exactly what you would do and ask first."
+	if special == "security":
+		p += "\n\nTask: a SECURITY CHECK of this app, done now by hand (another person's app is not covered by %s's automatic weekly security checks). Read the code, its dependencies (npm audit, pip-audit or the equivalent), its GitHub workflows and the settings you can see, the repository history for leaked secrets, and how it stores personal data, opens links and files, and updates itself. Report each problem with its severity, where it is and how to fix it. Change nothing unless the consent above says so; never copy a secret you find, only say where it is." % me_name
+	else:
+		p += "\n\nThe request, in their own words:\n\"\"\"\n%s\n\"\"\"" % text
+	p += "\n\nRules: never type, copy or store passwords, API keys or tokens; never touch any other app; answer in the language the request is written in, short, with bullet points: what you did or found, what is live now, and anything only they can do (with exact steps)."
+	DisplayServer.clipboard_set(p)
+	OS.shell_open("https://claude.ai/new?q=" + p.uri_encode())
+	ui.toast("Claude is opening with your request ready (also copied).", 7.0)
 
 # ---------- smoke, zeppelin, planes, minimap ----------
 var smokes: Array = []

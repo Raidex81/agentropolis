@@ -6,7 +6,8 @@ const TYPES := {
 	"apps": ["Riftgate Applications", Color("#b18cff")], "code": ["Code on GitHub", Color("#9fb7ff")], "release": ["Releases", Color("#eef3ff")],
 	"data": ["Data on Supabase", Color("#3ecf8e")], "mail": ["Email and calendar", Color("#ff8a7a")], "sec": ["Security", Color("#ff5a7a")],
 	"source": ["Outside sources", Color("#ffd38a")], "agents": ["Claude's agents", Color("#e07a4f")], "section": ["App sections", Color("#c9d3ea")],
-	"platform": ["Versions", Color("#7fe3c4")], "docs": ["Documentation", Color("#f4e3b0")], "promo": ["Promo videos", Color("#ff9ad5")], "fire": ["Bug fixes", Color("#ff5a3a")]}
+	"platform": ["Versions", Color("#7fe3c4")], "docs": ["Documentation", Color("#f4e3b0")], "promo": ["Promo videos", Color("#ff9ad5")], "fire": ["Bug fixes", Color("#ff5a3a")],
+	"shared": ["Shared projects", Color("#ffd84a")]}
 
 var root: Node3D
 var list: Array = []
@@ -14,6 +15,7 @@ var by_key := {}
 var visible := true
 var focus := ""
 var node: Node3D
+var hidden_keys := {}     # buildings not shown (a project that now stands in a friend's city)
 var pulses: MultiMesh
 var pulse_state: Array = []
 var rng := RandomNumberGenerator.new()
@@ -95,12 +97,14 @@ func lit(rec: Dictionary, focus_set: Dictionary) -> bool:
 
 func apply(focus_set := {}) -> void:
 	for rec in list:
-		var on := lit(rec, focus_set)
-		rec.mi.visible = visible
+		var off: bool = hidden_keys.has(rec.a) or hidden_keys.has(rec.b)
+		var on := lit(rec, focus_set) and not off
+		rec.mi.visible = visible and not off
 		rec.mat.albedo_color.a = (0.95 if focus != "" else rec.base) if on else 0.03
 
 func connected(key: String) -> Array:
-	return by_key.get(key, [])
+	if hidden_keys.is_empty(): return by_key.get(key, [])
+	return by_key.get(key, []).filter(func(r): return not (hidden_keys.has(r.a) or hidden_keys.has(r.b)))
 
 func step(dt: float) -> void:
 	if pulses == null or list.is_empty(): return
