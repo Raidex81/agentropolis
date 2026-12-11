@@ -172,7 +172,7 @@ func _traffic_lights() -> void:
 func _river() -> void:
 	var W := 26.0; var L := HALF * 2 + 8; var x := RIVER_X
 	var water := ShaderMaterial.new(); water.shader = load("res://shaders/water.gdshader")
-	var pm := PlaneMesh.new(); pm.size = Vector2(W, L + 1800); pm.subdivide_width = 4; pm.subdivide_depth = 60
+	var pm := PlaneMesh.new(); pm.size = Vector2(W, 8000); pm.subdivide_width = 4; pm.subdivide_depth = 200   # it runs on to the horizon, through the plots north and south
 	Geo.add(root, pm, water, Vector3(x, -0.42, 0), Vector3.ZERO, false)
 	Geo.add(root, Geo.box(W, 1, L), Geo.ground(6), Vector3(x, -1.4, 0), Vector3.ZERO, false)
 	for sd in [-1, 1]:

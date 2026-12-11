@@ -73,7 +73,7 @@ Write ONE JSON file, exactly in this format:
 }
 
 The land
-- Metres. +x is east, +z is south (the front of a building faces +z), y is up. My first plot is 400 × 400 m, from -200 to 200 on x and z (keep things inside -195…195). If I add more land in the app, the next plots continue the same coordinates (for example the plot to the east is x 200…600).
+- Metres. +x is east, +z is south (the front of a building faces +z), y is up. My land is a plot of 600 × 400 m (the same as everyone's): put my city inside x -185…185 and z -185…185; the rest of the plot is room to grow. If I add more land in the app, it continues the same coordinates (for example the next plot to the east starts 600 m further east).
 - Keep my layout (same places relative to each other), scaled to fit.
 - "ground", "areas" (water, plazas, sand… as outlines) and "trees" shape the landscape. At most 400 areas and 4000 trees.
 
@@ -117,6 +117,14 @@ Give me the file to download (my-city.json) and check it is valid JSON. Then lis
 
 `my-city.json` is made by the prompt above (its full format is in the prompt), or saved from the app with **My city › Save my city as a file**. Every city has full freedom: each building or object can carry its own 3D **model** (boxes, cylinders, domes, any mesh, materials like glass, brick or water, glowing parts, lamps, texts, and moving groups that spin, swing, bob, orbit, pulse or blink), streets can be curved and of any width, and the land can have water, plazas, sand and trees. Agentropolis only draws what the file describes — nothing in it is ever run as code — and it caps sizes so the map stays smooth on phones.
 
+## Land
+
+Every city has the same land as the capital: one plot of 600 × 400 m (north and south of the capital the river runs through it, as it does through the capital; streets that cross it get a bridge). With **Edit** on, **My city › Land** lets you, by yourself:
+- add **one** more plot of the same size next to yours;
+- move your whole city **once** to a free place right next to another player (your buildings, streets and connections move with it).
+
+After that, more land or another move is a request: Alfredo gets it in **Requests** and accepts or refuses it, and you get his answer in a popup.
+
 ## Requests and suggestions
 
 Press **Requests** at the top to send a suggestion to anyone on the map (number the points if there are several: 1. … 2. …). Only you and the person you send it to can read it. They can **Accept and apply**, **Refuse** (with a short reason), or **Analyse first** — Claude splits it into points and says what each costs and risks — and they can tick single points or several requests and apply only those. Their Claude does the work. When they answer, a message pops up in your Agentropolis: accepted, which points, or refused and why.
@@ -131,6 +139,6 @@ When one of your apps publishes a new release on GitHub (the building's `repo`),
 
 ## Editing on the map
 
-Press **Edit** at the top. Then drag your buildings and objects to move them (**R** turns the one you are dragging; on a phone, hold it a moment before dragging), click one to change its name, look, links or connections, **Add a building**, or **My city › Land › Add the plot to the …** to grow your city by another 400 × 400 m plot (up to 4). Press **Edit** again when you are done. Nothing on the map moves or changes outside edit mode.
+Press **Edit** at the top. Then drag your buildings and objects to move them (**R** turns the one you are dragging; on a phone, hold it a moment before dragging), click one to change its name, look, links or connections, **Add a building**, or **My city › Land** to add land or move your city. Press **Edit** again when you are done. Nothing on the map moves or changes outside edit mode.
 
 Everything in the file is public to everyone on the map: never put passwords, tokens, e-mail or home addresses in it.

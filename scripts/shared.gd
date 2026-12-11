@@ -68,20 +68,32 @@ static func cells() -> Array:
 
 static func cell_of(slot: int) -> Vector2i: return cells()[clampi(slot, 0, cells().size() - 1)]
 
+## Every plot is exactly the capital's size: 600 × 400 m, side by side on a grid.
 static func _xr(i: int) -> Vector2:
-	if i == 0: return Vector2(-340, 260)
-	if i > 0: return Vector2(260 + (i - 1) * 400, 260 + i * 400)
-	return Vector2(-340 + i * 400, -340 + (i + 1) * 400)
+	return Vector2(-340 + i * 600, 260 + i * 600)
 
+## The point a city's coordinates start from. North and south of the capital it sits east of the river,
+## so the river runs through the plot's west side, as in the capital; east and west, the first 400 m
+## are next to the capital and the rest is room to grow.
 static func center_of(slot: int) -> Vector2:
 	if slot == 0: return Vector2.ZERO
-	var c := cell_of(slot); var xr := _xr(c.x)
-	return Vector2(-48.0 if c.x == 0 else (xr.x + xr.y) / 2.0, c.y * 400.0)
+	var c := cell_of(slot)
+	var x := 48.0
+	if c.x > 0: x = 460.0 + (c.x - 1) * 600.0
+	elif c.x < 0: x = -540.0 + (c.x + 1) * 600.0
+	return Vector2(x, c.y * 400.0)
 
-## A plot of land: always 400 × 400 m (the capital is bigger). Grass fills the space between.
+## A plot of land: the same size for everyone (the capital's).
 static func rect_of(slot: int) -> Rect2:
 	if slot == 0: return CAP
-	return Rect2(center_of(slot) - Vector2(200, 200), Vector2(400, 400))
+	var c := cell_of(slot); var xr := _xr(c.x)
+	return Rect2(xr.x, c.y * 400.0 - 200.0, 600.0, 400.0)
+
+const RIVER_X := -192.0
+const RIVER_W := 26.0
+static func river_in(slot: int) -> bool:
+	var r := rect_of(slot)
+	return RIVER_X > r.position.x and RIVER_X < r.end.x
 
 ## Every plot of a city: its first one and the land it added.
 static func plots_of(c: Dictionary) -> Array:
@@ -98,7 +110,7 @@ func owner_of_slot(slot: int) -> String:
 ## Free plots next to my land that my city could add (up to 4 plots in all).
 func free_next_to_mine() -> Array:
 	var c := my_city()
-	if c.is_empty() or plots_of(c).size() >= 4: return []
+	if c.is_empty() or plots_of(c).size() >= 8: return []
 	var taken := {}
 	for id in cities:
 		for s in plots_of(cities[id]): taken[s] = true
@@ -110,6 +122,28 @@ func free_next_to_mine() -> Array:
 			if ns < 1 or ns > 48 or taken.has(ns) or out.has(ns): continue
 			out.append(ns)
 	return out
+
+## Free places right next to another player's land, where my city could move.
+func free_next_to_others() -> Array:
+	var c := my_city()
+	if c.is_empty(): return []
+	var taken := {}
+	for id in cities:
+		for s in plots_of(cities[id]): taken[s] = id
+	taken[0] = "capital"
+	var out: Array = []
+	for s in taken:
+		if str(taken[s]) == str(c.id): continue
+		for dv in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			var ns := cells().find(cell_of(s) + dv)
+			if ns < 1 or ns > 48 or taken.has(ns) or out.has(ns): continue
+			out.append([ns, s])
+	return out
+
+func owner_name_of(slot: int) -> String:
+	if slot == 0: return "Alfredo's capital"
+	var id := owner_of_slot(slot)
+	return ("%s's city" % cities[id].owner_name) if id != "" else "?"
 
 static func direction(from_slot: int, to_slot: int) -> String:
 	var d := cell_of(to_slot) - cell_of(from_slot)
@@ -195,7 +229,7 @@ func refresh_now() -> void:
 
 func _fetch() -> void:
 	# a light check first; only the cities that changed are downloaded again
-	_fetch_json("ag_cities?select=id,slot,lands,name,owner_name,color,updated_at&order=slot", func(cs):
+	_fetch_json("ag_cities?select=id,slot,lands,moves_used,name,owner_name,color,updated_at&order=slot", func(cs):
 		if not (cs is Array): online = false; return
 		online = true
 		var want: Array = []
@@ -331,17 +365,29 @@ func _roads_of(c: Dictionary) -> Array:
 		for b in c.buildings:
 			if str(b.get("category", "")) == "decor": continue
 			pads.append(Rect2(ctr + Vector2(float(b.x) - float(b.w) / 2 - 2.5, float(b.z) - float(b.d) / 2 - 2.5), Vector2(float(b.w) + 5, float(b.d) + 5)))
-		var lines := range(-168, 169, 48)
+		var river := Rect2(RIVER_X - RIVER_W / 2 - 6, -100000, RIVER_W + 12, 200000)
+		pads.append(river)
 		for ps in plots_of(c):
-			var pc := center_of(ps)
-			for a in lines:
-				for k in range(lines.size() - 1):
-					for seg in [[Vector2(a, lines[k]), Vector2(a, lines[k + 1])], [Vector2(lines[k], a), Vector2(lines[k + 1], a)]]:
-						var p0: Vector2 = pc + seg[0]; var p1: Vector2 = pc + seg[1]
-						var hit := false
-						for pr in pads:
-							if _seg_hits(p0, p1, pr): hit = true; break
-						if not hit: out.append({"pts": [p0, p1], "w": RW * 2, "path": false})
+			var pc := center_of(ps); var pr0 := rect_of(ps).grow(-14)
+			var xs: Array = []; var zs: Array = []
+			var v := pc.x + 24.0 - ceilf((pc.x + 24.0 - pr0.position.x) / 48.0) * 48.0
+			while v <= pr0.end.x:
+				if v >= pr0.position.x: xs.append(v)
+				v += 48.0
+			v = pc.y + 24.0 - ceilf((pc.y + 24.0 - pr0.position.y) / 48.0) * 48.0
+			while v <= pr0.end.y:
+				if v >= pr0.position.y: zs.append(v)
+				v += 48.0
+			var segs: Array = []
+			for x in xs:
+				for k in range(zs.size() - 1): segs.append([Vector2(x, zs[k]), Vector2(x, zs[k + 1])])
+			for z in zs:
+				for k in range(xs.size() - 1): segs.append([Vector2(xs[k], z), Vector2(xs[k + 1], z)])
+			for seg in segs:
+				var hit := false
+				for pr in pads:
+					if _seg_hits(seg[0], seg[1], pr): hit = true; break
+				if not hit: out.append({"pts": [seg[0], seg[1]], "w": RW * 2, "path": false})
 	return out
 
 static func _seg_hits(a: Vector2, b: Vector2, r: Rect2) -> bool:
@@ -373,6 +419,40 @@ func _nodes_of(roads: Array) -> Array:
 const GROUNDS := {"grass": 0, "asphalt": 1, "paving": 2, "concrete": 3, "plaza": 4, "sand": 5, "brick": 7, "plaster": 8, "wood": 10}
 const TREE_TYPES := ["broad", "pine", "cyp", "palm", "birch", "bush"]
 
+## A plot's ground; where the river crosses it, the ground opens for the river, its bed and its stone banks.
+func _land(G: Node3D, pr: Rect2, m: Material) -> void:
+	if not (RIVER_X > pr.position.x and RIVER_X < pr.end.x):
+		Geo.add(G, Geo.box(pr.size.x, 2, pr.size.y), m, Vector3(pr.get_center().x, -1, pr.get_center().y), Vector3.ZERO, false)
+		return
+	var rg := RIVER_W / 2
+	for span in [[pr.position.x, RIVER_X - rg], [RIVER_X + rg, pr.end.x]]:
+		var w: float = span[1] - span[0]
+		if w > 0.5: Geo.add(G, Geo.box(w, 2, pr.size.y), m, Vector3((span[0] + span[1]) / 2.0, -1, pr.get_center().y), Vector3.ZERO, false)
+	Geo.add(G, Geo.box(RIVER_W, 1, pr.size.y), Geo.ground(6), Vector3(RIVER_X, -1.4, pr.get_center().y), Vector3.ZERO, false)
+	for sd in [-1, 1]:
+		Geo.add(G, Geo.box(0.8, 1.6, pr.size.y), Geo.ground(4), Vector3(RIVER_X + sd * (rg - 0.4), -0.8, pr.get_center().y), Vector3.ZERO, false)
+
+## A street that crosses the river gets a bridge: a stone deck with railings and lamps.
+func _bridges(G: Node3D, roads: Array) -> void:
+	var rail := Geo.mat(0xb8bec6, 0.8, 0.3)
+	for r in roads:
+		var pts: Array = r.pts
+		for i in range(1, pts.size()):
+			var a: Vector2 = pts[i - 1]; var b: Vector2 = pts[i]
+			if (a.x - RIVER_X) * (b.x - RIVER_X) > 0 or absf(b.x - a.x) < 0.01: continue
+			var t := (RIVER_X - a.x) / (b.x - a.x)
+			var c := a.lerp(b, t); var d := (b - a).normalized()
+			var ang := atan2(d.x, d.y)
+			var span := RIVER_W / maxf(0.25, absf(d.x)) + 2.0; var half: float = r.w / 2.0 + 2.2
+			var g := Node3D.new(); g.position = Vector3(c.x, 0, c.y); g.rotation.y = ang; G.add_child(g)
+			Geo.add(g, Geo.box(half * 2, 0.7, span), Geo.ground(3), Vector3(0, -0.34, 0), Vector3.ZERO, false)
+			for sd in [-1, 1]:
+				Geo.add(g, Geo.box(0.35, 0.35, span), Geo.ground(4), Vector3(sd * (half - 0.17), 0.17, 0))
+				Geo.add(g, Geo.box(0.1, 0.1, span), rail, Vector3(sd * (half - 0.17), 1.15, 0))
+				for e in [-1, 1]:
+					Geo.add(g, Geo.box(0.9, 2.6, 0.9), Geo.ground(4), Vector3(sd * (half - 0.17), 1, e * (span / 2 - 0.2)))
+					Geo.add(g, Geo.sphere(0.28, 10), Geo.mat(0xffe2b0, 0, 0.5, 4.0), Vector3(sd * (half - 0.17), 2.5, e * (span / 2 - 0.2)), Vector3.ZERO, false)
+
 func _ground_mat(kind: String) -> Material:
 	if kind == "water": return CityModel.material({"mat": "water"})[1]
 	if kind == "snow": return Geo.mat(0xf2f5f8, 0, 0.9)
@@ -386,8 +466,7 @@ func _draw_city(c: Dictionary) -> void:
 	var ex: Dictionary = c.get("extras", {}) if c.get("extras") is Dictionary else {}
 	# the ground, then the areas the city drew on it (water, plazas, sand...)
 	for ps in plots_of(c):
-		var pr := rect_of(ps)
-		Geo.add(G, Geo.box(pr.size.x, 2, pr.size.y), _ground_mat(str(ex.get("ground", "grass"))), Vector3(pr.get_center().x, -1, pr.get_center().y), Vector3.ZERO, false)
+		_land(G, rect_of(ps), _ground_mat(str(ex.get("ground", "grass"))))
 	var areas = ex.get("areas", [])
 	var by_kind := {}
 	if areas is Array:
@@ -429,6 +508,7 @@ func _draw_city(c: Dictionary) -> void:
 	var deck := SurfaceTool.new(); deck.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var pave := SurfaceTool.new(); pave.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var paint := SurfaceTool.new(); paint.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_bridges(G, roads)
 	var n_road := 0; var n_path := 0
 	for r in roads:
 		var pts: Array = r.pts
@@ -551,7 +631,10 @@ func _draw_frontiers() -> void:
 	var occ := _occupied()
 	if occ.size() < 2: return
 	# the capital's lawn reaches its border
-	Geo.add(frontier, Geo.box(CAP.size.x, 2, CAP.size.y), Geo.ground(0), Vector3(CAP.get_center().x, -1.03, CAP.get_center().y), Vector3.ZERO, false)
+	for span in [[CAP.position.x, RIVER_X - RIVER_W / 2], [RIVER_X + RIVER_W / 2, CAP.end.x]]:
+		var w: float = span[1] - span[0]
+		Geo.add(frontier, Geo.box(w, 2, CAP.size.y), Geo.ground(0), Vector3((span[0] + span[1]) / 2.0, -1.03, CAP.get_center().y), Vector3.ZERO, false)
+	# the river runs on past the capital, through the plots north and south of it
 	var by_cell := {}
 	for s in occ: by_cell[cell_of(s)] = s
 	var deck := SurfaceTool.new(); deck.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -637,6 +720,7 @@ func _gate(sa: int, sb: int, dirv: Vector2i, occ: Dictionary, deck: SurfaceTool,
 	var gb := Vector2(edge_b, along) if horiz else Vector2(along, edge_b)
 	if gp.distance_to(gb) > 0.5:
 		_street(deck, pave, paint, gp, gb); _joint(deck, pave, gb)
+		_bridges(frontier, [{"pts": [gp, gb], "w": RW * 2}])
 	# the road on each side: from the border to the nearest street of that city
 	for pair in [[sa, start_a, gp], [sb, start_b, gb]]:
 		var s: int = pair[0]; var from: Vector2 = pair[1]
@@ -1018,7 +1102,7 @@ Write ONE JSON file, exactly in this format:
 }
 
 The land
-- Metres. +x is east, +z is south (the front of a building faces +z), y is up. My first plot is 400 × 400 m, from -200 to 200 on x and z (keep things inside -195…195). If I add more land in the app, the next plots continue the same coordinates (for example the plot to the east is x 200…600).
+- Metres. +x is east, +z is south (the front of a building faces +z), y is up. My land is a plot of 600 × 400 m (the same as everyone's): put my city inside x -185…185 and z -185…185; the rest of the plot is room to grow. If I add more land in the app, it continues the same coordinates (for example the next plot to the east starts 600 m further east).
 - Keep my layout (same places relative to each other), scaled to fit.
 - "ground", "areas" (water, plazas, sand… as outlines) and "trees" shape the landscape. At most 400 areas and 4000 trees.
 

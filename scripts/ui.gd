@@ -34,6 +34,7 @@ var cur_b: Dictionary = {}
 var city_btn: Button
 var edit_btn: Button
 var req_btn: Button
+var wide := false
 var scale_ui := 1.0
 
 const BG := Color(0.05, 0.08, 0.14, 0.92)
@@ -142,6 +143,27 @@ func setup(m: Node, d: Dictionary, index: Dictionary) -> void:
 	get_viewport().size_changed.connect(_layout)
 	_layout()
 
+## A tick box you can always see on the dark panels.
+static var _tick_off: ImageTexture
+static var _tick_on: ImageTexture
+func _check() -> CheckBox:
+	if _tick_off == null:
+		var n := int(22 * scale_ui)
+		var off := Image.create(n, n, false, Image.FORMAT_RGBA8); off.fill(Color(0, 0, 0, 0))
+		var on := Image.create(n, n, false, Image.FORMAT_RGBA8); on.fill(Color(0, 0, 0, 0))
+		for x in range(n):
+			for y in range(n):
+				var edge := x < 2 or y < 2 or x >= n - 2 or y >= n - 2
+				if edge: off.set_pixel(x, y, Color(0.85, 0.88, 0.95)); on.set_pixel(x, y, WARM)
+				elif x >= 5 and y >= 5 and x < n - 5 and y < n - 5: on.set_pixel(x, y, WARM)
+		_tick_off = ImageTexture.create_from_image(off); _tick_on = ImageTexture.create_from_image(on)
+	var cb := CheckBox.new()
+	for k in ["unchecked", "unchecked_disabled"]: cb.add_theme_icon_override(k, _tick_off)
+	for k in ["checked", "checked_disabled"]: cb.add_theme_icon_override(k, _tick_on)
+	cb.add_theme_color_override("font_color", INK); cb.add_theme_color_override("font_pressed_color", WARM); cb.add_theme_color_override("font_hover_color", Color.WHITE)
+	cb.focus_mode = Control.FOCUS_NONE
+	return cb
+
 func _swatch(c: Color) -> ImageTexture:
 	var im := Image.create(18, 18, false, Image.FORMAT_RGBA8); im.fill(c)
 	return ImageTexture.create_from_image(im)
@@ -150,7 +172,7 @@ func _layout() -> void:
 	var vp := get_viewport().get_visible_rect().size
 	legend.position = Vector2(14, vp.y - legend.get_combined_minimum_size().y - 14)
 	minimap.position = Vector2(vp.x - minimap.size.x - 14, 12)
-	var w := minf(420.0 * scale_ui, vp.x - 28)
+	var w := minf((680.0 if wide else 420.0) * scale_ui, vp.x - 28)
 	drawer.size = Vector2(w, vp.y - minimap.size.y - 40)
 	drawer.position = Vector2(vp.x - w - 14, minimap.size.y + 24)
 	toast_label.custom_minimum_size = Vector2(minf(640, vp.x - 40), 0)
@@ -239,6 +261,8 @@ func close() -> void:
 
 func open(key: String, agents: Array, conns: Array) -> void:
 	cur = key
+	if wide:
+		wide = false; _layout()
 	var b: Dictionary = idx[key]
 	cur_b = b
 	for ch in d_body.get_children(): ch.queue_free()
@@ -313,7 +337,7 @@ func open(key: String, agents: Array, conns: Array) -> void:
 	var te := TextEdit.new(); te.custom_minimum_size = Vector2(0, 110 * scale_ui); te.placeholder_text = "E.g. make this section show the biggest discounts first"
 	te.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY; te.add_theme_font_size_override("font_size", int(15 * scale_ui)); d_body.add_child(te)
 	var ho: bool = b.handsOff or (b.parent != "" and idx.has(b.parent) and idx[b.parent].handsOff)
-	var cb := CheckBox.new(); cb.name = "Consent"; cb.text = "I consent to the changes in this request (your friend's app)"; cb.visible = ho; cb.add_theme_font_size_override("font_size", int(14 * scale_ui)); d_body.add_child(cb)
+	var cb := _check(); cb.name = "Consent"; cb.text = "I consent to the changes in this request (your friend's app)"; cb.visible = ho; cb.add_theme_font_size_override("font_size", int(14 * scale_ui)); d_body.add_child(cb)
 	var sendb := _btn("Send to Claude"); d_body.add_child(sendb)
 	sendb.pressed.connect(func():
 		if te.text.strip_edges().length() < 5: toast("Write what you want Claude to do."); return
@@ -379,7 +403,7 @@ func _open_guest(key: String, b: Dictionary, conns: Array) -> void:
 		if not mine: d_body.add_child(_lbl("This is %s's app, shared with you. Claude works on it only when you send a request, and its security is not checked automatically: use Security check." % b.owner, 13, MUTE))
 		var te := TextEdit.new(); te.custom_minimum_size = Vector2(0, 100 * scale_ui); te.placeholder_text = "What should Claude do here?"
 		te.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY; te.add_theme_font_size_override("font_size", int(15 * scale_ui)); d_body.add_child(te)
-		var cb := CheckBox.new(); cb.text = "I consent to the changes in this request (%s agreed)" % b.owner; cb.visible = not mine; cb.add_theme_font_size_override("font_size", int(14 * scale_ui)); d_body.add_child(cb)
+		var cb := _check(); cb.text = "I consent to the changes in this request (%s agreed)" % b.owner; cb.visible = not mine; cb.add_theme_font_size_override("font_size", int(14 * scale_ui)); d_body.add_child(cb)
 		var row := HBoxContainer.new(); d_body.add_child(row)
 		var sb := _btn("Send to Claude"); sb.size_flags_horizontal = Control.SIZE_EXPAND_FILL; row.add_child(sb)
 		sb.pressed.connect(func():
@@ -451,7 +475,7 @@ func _editor(b: Dictionary) -> void:
 		if not others.is_empty():
 			d_body.add_child(_lbl("Shared with (they can edit it too)", 13, MUTE))
 			for id in others:
-				var cb := CheckBox.new(); cb.text = "%s (%s)" % [sh.cities[id].name, sh.cities[id].owner_name]
+				var cb := _check(); cb.text = "%s (%s)" % [sh.cities[id].name, sh.cities[id].owner_name]
 				cb.button_pressed = (b.shared_with as Array).has(id); d_body.add_child(cb); shares[id] = cb
 	var save := _btn("Save"); d_body.add_child(save)
 	save.pressed.connect(func():
@@ -518,9 +542,11 @@ func _file_dialog(save: bool, title: String, file: String, cb: Callable) -> void
 func open_city() -> void:
 	var sh: SharedMap = main.shared
 	cur = "__city"; cur_b = {}
+	if wide:
+		wide = false; _layout()
 	for ch in d_body.get_children(): ch.queue_free()
 	_head("The shared map", "My city")
-	d_body.add_child(_lbl("Friends' cities sit next to this one, each on its own 400 × 400 m plot with a coloured border. You change only your own city, and the projects others share with you.", 14, MUTE))
+	d_body.add_child(_lbl("Friends' cities sit next to this one, each on the same land as the capital (600 × 400 m) with a coloured border. You change only your own city, and the projects others share with you.", 14, MUTE))
 	d_body.add_child(_lbl(("%d cities on the map." % sh.cities.size()) if sh.online or sh.mock != "" else "Connecting to the map…", 14, WARM))
 	if sh.me.is_empty():
 		if bool(sh.status.get("founder_open", false)):
@@ -679,16 +705,44 @@ func _write_file(path: String, txt: String) -> void:
 func _land_section(c: Dictionary) -> void:
 	var sh: SharedMap = main.shared
 	var plots := SharedMap.plots_of(c)
+	var used := int(c.get("moves_used", 0))
 	d_body.add_child(_lbl("Land", 16, INK, true))
-	d_body.add_child(_lbl("Your city has %d of 4 plots, each 400 × 400 m. A new plot must touch your land and be free." % plots.size(), 13, MUTE))
-	if not sh.edit_on: return
+	d_body.add_child(_lbl("Every city starts with the same land as the capital: one plot of 600 × 400 m. You can add ONE plot of the same size next to it, and move your city ONCE next to another player, by yourself. After that, more land or another move is a request that Alfredo accepts or refuses.", 13, MUTE))
+	d_body.add_child(_lbl("Your city: %d plot%s · free extra plot %s · free move %s" % [plots.size(), "" if plots.size() == 1 else "s", "used" if plots.size() >= 2 else "available", "used" if used >= 1 else "available"], 13, WARM))
+	if not sh.edit_on:
+		d_body.add_child(_lbl("Press Edit at the top to add land or move your city.", 13, WARM)); return
+	var free_extra := plots.size() < 2
 	for s in sh.free_next_to_mine():
-		var lb := _btn("Add the plot to the %s" % SharedMap.direction(int(c.slot), s)); d_body.add_child(lb)
+		var lb := _btn(("Add the plot to the %s" if free_extra else "Ask Alfredo for the plot to the %s") % SharedMap.direction(int(c.slot), s)); d_body.add_child(lb)
 		lb.pressed.connect(func():
-			sh.rpc_call("ag_buy_land", {"p_city": sh.me.id, "p_key": sh.me.key, "p_slot": s}, func(ok, r):
-				if not ok: toast("No land: " + str(r), 6.0); return
-				toast("The new plot is yours: your city now reaches it.", 6.0); sh.refresh_now()
-				main.rig.fly_to(Vector3(SharedMap.center_of(s).x, 0, SharedMap.center_of(s).y), 420.0)))
+			if free_extra:
+				sh.rpc_call("ag_buy_land", {"p_city": sh.me.id, "p_key": sh.me.key, "p_slot": s}, func(ok, r):
+					if not ok: toast("No land: " + str(r).replace("ASK: ", ""), 6.0); return
+					toast("The new plot is yours: your city now reaches it.", 6.0); sh.refresh_now()
+					main.rig.fly_to(Vector3(SharedMap.center_of(s).x, 0, SharedMap.center_of(s).y), 420.0))
+			else:
+				sh.rpc_call("ag_request_land", {"p_city": sh.me.id, "p_key": sh.me.key, "p_action": "land", "p_slot": s, "p_note": ""}, func(ok, r):
+					toast("Asked: Alfredo will accept or refuse, and you'll get his answer here." if ok else "Not sent: " + str(r), 6.0)
+					if ok: sh.load_requests()))
+	var moves: Array = sh.free_next_to_others()
+	if not moves.is_empty() and int(c.slot) != 0:
+		d_body.add_child(_lbl("Move my city (all of it, with its buildings) next to:", 13, MUTE))
+		for m in moves.slice(0, 10):
+			var target: int = m[0]
+			var mb := _btn(("Move: %s of %s" if used < 1 else "Ask Alfredo to move: %s of %s") % [SharedMap.direction(int(m[1]), target), sh.owner_name_of(int(m[1]))]); mb.flat = true; d_body.add_child(mb)
+			mb.pressed.connect(func():
+				if not mb.text.begins_with("Sure?"):
+					mb.text = "Sure? Press again (your extra plot is given back)" if used < 1 else "Sure? Press again to ask Alfredo"
+					return
+				if used < 1:
+					sh.rpc_call("ag_relocate", {"p_city": sh.me.id, "p_key": sh.me.key, "p_slot": target}, func(ok, r):
+						if not ok: toast("Not moved: " + str(r).replace("ASK: ", ""), 6.0); return
+						sh.me.slot = target; sh.save_key(sh.me); toast("Your city moved.", 5.0); sh.refresh_now()
+						main.rig.fly_to(Vector3(SharedMap.center_of(target).x, 0, SharedMap.center_of(target).y), 420.0))
+				else:
+					sh.rpc_call("ag_request_land", {"p_city": sh.me.id, "p_key": sh.me.key, "p_action": "move", "p_slot": target, "p_note": ""}, func(ok, r):
+						toast("Asked: Alfredo will accept or refuse, and you'll get his answer here." if ok else "Not sent: " + str(r), 6.0)
+						if ok: sh.load_requests()))
 	for s in plots:
 		if s == int(c.slot): continue
 		var gb := _btn("Give back the plot to the %s…" % SharedMap.direction(int(c.slot), s)); gb.flat = true; d_body.add_child(gb)
@@ -716,6 +770,7 @@ static func request_items(body: String) -> Array:
 func open_requests() -> void:
 	var sh: SharedMap = main.shared
 	cur = "__req"; cur_b = {}
+	wide = true; _layout()
 	for ch in d_body.get_children(): ch.queue_free()
 	_head("Between cities", "Requests")
 	var inbox: Array = sh.inbox
@@ -723,28 +778,38 @@ func open_requests() -> void:
 	d_body.add_child(_lbl("Received (%d)" % inbox.size(), 18, INK, true))
 	if inbox.is_empty(): d_body.add_child(_lbl("No requests yet. Friends send them from My city's map with Requests › Send a suggestion.", 13, MUTE))
 	for r in inbox:
-		var box := VBoxContainer.new(); d_body.add_child(box)
-		var top := HBoxContainer.new(); box.add_child(top)
-		var cb := CheckBox.new(); top.add_child(cb); picks.append([r, -1, cb])
-		var tl := _lbl("%s — %s" % [r.title, r.from_owner], 16, INK, true); tl.size_flags_horizontal = Control.SIZE_EXPAND_FILL; top.add_child(tl)
+		var box := VBoxContainer.new(); box.size_flags_horizontal = Control.SIZE_EXPAND_FILL; d_body.add_child(box)
+		var cb := _check(); cb.text = "%s — %s" % [r.title, r.from_owner]; cb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		cb.size_flags_horizontal = Control.SIZE_EXPAND_FILL; cb.add_theme_font_size_override("font_size", int(16 * scale_ui)); cb.tooltip_text = "Tick to choose this request"
+		box.add_child(cb); picks.append([r, -1, cb])
+		var land: bool = str(r.get("kind", "")) == "land"
 		var st: String = {"new": "NEW", "analysing": "being analysed", "accepted": "accepted", "partly": "partly accepted", "refused": "refused", "done": "done"}.get(str(r.status), str(r.status))
 		box.add_child(_lbl("From %s (%s) · %s · %s" % [r.from_owner, r.from_name, str(r.created_at).substr(0, 16).replace("T", " "), st], 12, WARM if r.status == "new" else MUTE))
-		var items := request_items(str(r.body))
+		var items := [] if land else request_items(str(r.body))
+		var rd := _btn("Read all of it"); rd.flat = true; rd.alignment = HORIZONTAL_ALIGNMENT_LEFT; box.add_child(rd)
+		rd.pressed.connect(func(): _read_all(r))
 		if items.is_empty():
 			box.add_child(_lbl(str(r.body), 14, MUTE))
 		else:
 			var intro := str(r.body).split("\n")[0]
 			if request_items(intro).is_empty(): box.add_child(_lbl(intro, 14, MUTE))
 			for i in range(items.size()):
-				var ic := CheckBox.new(); ic.text = "%d. %s" % [i + 1, items[i]]; ic.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+				var ic := _check(); ic.text = "%d. %s" % [i + 1, items[i]]; ic.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 				ic.custom_minimum_size.x = 300; ic.add_theme_font_size_override("font_size", int(13 * scale_ui)); box.add_child(ic)
 				picks.append([r, i, ic])
 		var row := HBoxContainer.new(); box.add_child(row)
 		var ok := _btn("Accept and apply"); var an := _btn("Analyse first"); var no := _btn("Refuse")
 		for x in [ok, an, no]:
 			x.size_flags_horizontal = Control.SIZE_EXPAND_FILL; row.add_child(x)
-		ok.pressed.connect(func(): _act([r], {}, "apply"))
-		an.pressed.connect(func(): _act([r], {}, "analyse"))
+		an.visible = not land
+		if land:
+			ok.text = "Accept (give the land)" if str(r.payload.get("action", "")) == "land" else "Accept (move the city)"
+			ok.pressed.connect(func():
+				sh.rpc_call("ag_grant", {"p_city": sh.me.id, "p_key": sh.me.key, "p_request": r.id}, func(ok2, res):
+					toast("Done: %s has it now." % r.from_owner if ok2 else "Not done: " + str(res), 6.0); sh.load_requests(); sh.refresh_now()))
+		else:
+			ok.pressed.connect(func(): _act([r], {}, "apply"))
+			an.pressed.connect(func(): _act([r], {}, "analyse"))
 		no.pressed.connect(func(): _refuse([r]))
 		if str(r.status) in ["accepted", "partly", "analysing"]:
 			var dn := _btn("Mark as done"); dn.flat = true; box.add_child(dn)
@@ -765,8 +830,12 @@ func open_requests() -> void:
 			return [reqs, pts]
 		ok2.pressed.connect(func():
 			var c: Array = chosen.call()
+			var lands: Array = c[0].filter(func(x): return str(x.get("kind", "")) == "land")
+			for lr in lands: sh.rpc_call("ag_grant", {"p_city": sh.me.id, "p_key": sh.me.key, "p_request": lr.id}, func(_o, _r): sh.refresh_now())
+			var rest: Array = c[0].filter(func(x): return str(x.get("kind", "")) != "land")
 			if c[0].is_empty(): toast("Tick at least one request or point.", 4.0); return
-			_act(c[0], c[1], "apply"))
+			if not rest.is_empty(): _act(rest, c[1], "apply")
+			else: get_tree().create_timer(1.5).timeout.connect(func(): sh.load_requests()))
 		an2.pressed.connect(func():
 			var c: Array = chosen.call()
 			if c[0].is_empty(): toast("Tick at least one request or point.", 4.0); return
@@ -801,6 +870,16 @@ func open_requests() -> void:
 			var st2: String = {"new": "not read yet", "analysing": "being analysed", "accepted": "accepted", "partly": "partly accepted", "refused": "refused", "done": "done"}.get(str(r.status), str(r.status))
 			d_body.add_child(_lbl("· %s → %s: %s%s" % [r.title, r.to_owner, st2, (" — \"%s\"" % r.reply) if str(r.reply) != "" else ""], 13, MUTE))
 	drawer.visible = true
+
+## The whole request in a big window, to read it calmly.
+func _read_all(r: Dictionary) -> void:
+	var dlg := AcceptDialog.new(); dlg.title = "%s — from %s" % [r.title, r.from_owner]; dlg.ok_button_text = "Close"
+	var te := TextEdit.new(); te.text = str(r.body); te.editable = false; te.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
+	te.custom_minimum_size = Vector2(minf(760.0 * scale_ui, get_viewport().get_visible_rect().size.x - 60), minf(480.0 * scale_ui, get_viewport().get_visible_rect().size.y - 160))
+	te.add_theme_font_size_override("font_size", int(15 * scale_ui))
+	dlg.add_child(te); add_child(dlg)
+	dlg.confirmed.connect(func(): dlg.queue_free()); dlg.canceled.connect(func(): dlg.queue_free())
+	dlg.popup_centered()
 
 func _refuse(reqs: Array) -> void:
 	var sh: SharedMap = main.shared
