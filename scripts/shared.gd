@@ -414,7 +414,7 @@ func _draw_city(c: Dictionary) -> void:
 	# the buildings and objects, as the city made them
 	var ks: Array = []
 	var anims: Array = []
-	var budget := {"verts": 160000 if OS.has_feature("mobile") else 450000, "lights": 8 if OS.has_feature("mobile") else 24}
+	var budget := {"verts": 350000 if OS.has_feature("mobile") else 1200000, "lights": 8 if OS.has_feature("mobile") else 24}
 	var pads := SurfaceTool.new(); pads.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var npads := 0
 	var land: Array = []
@@ -970,7 +970,8 @@ The model
     "color": "#rrggbb", "mat": "plain | glass | windows | brick | stone | plaster | metal | wood | concrete | paving | plaza | grass | sand | asphalt | water | light",
     "emit": 0–8 (glow), "opacity": 0.05–1, "two_sided": true/false, "group": "name of a group (to move together)" }
   Sizes by shape: box "size": [w, h, d]; cylinder "radius", "radius_top", "height", "sides"; cone "radius", "height"; sphere/hemisphere "radius" ("sides": 5 gives a faceted gem or a die); torus "radius", "tube"; capsule "radius", "height"; plane "size": [w, d] (lying flat); quad "size": [w, h] (standing, facing +z: banners, signs, screens); prism "points": [[x, z], …] (an outline pushed up) and "height"; lathe "profile": [[radius, y], …] (turned around the vertical axis: domes, vases, columns, towers) and "sides"; mesh "vertices": [x, y, z, x, y, z, …] and "triangles": [i, j, k, …] (any shape at all); tower "width", "depth", "height", "style" 0–3, "twist", "taper", "round" (an office tower with lit windows); text "text", "size", "billboard"; light "color", "energy", "range" (a lamp; at most 4 per building).
-  Positions are in the building's own space: (0, 0, 0) is the middle of its lot, on the ground.
+  Positions are in the building's own space: (0, 0, 0) is the middle of its lot, on the ground. Conventions are three.js's: rotations are applied in X, Y, Z order; a torus stands up facing +z (rot [90, 0, 0] lays it flat); mesh triangles go counter-clockwise seen from outside.
+  For realistic buildings like the rest of the map: "mat": "windows" on a box gives real lit windows; brick, stone, plaster, concrete, metal, wood, paving and sand are photo textures (tinted by "color"); big "plain" walls get a fine plaster surface in their colour. Use "emit" only for things that really glow (signs, neon, lamps).
 - "groups": parts that move together, each { "pivot": [x, y, z], "parent": "another group (optional)", "rot": [x, y, z], "anim": { "type": "spin | swing | bob | orbit | pulse | blink", "axis": "x | y | z", "speed": …, "amount": …, "radius": …, "phase": … } }.
   spin: turns all the time ("speed" degrees per second). swing: goes back and forth ("amount" degrees, "speed" swings per second). bob: up and down ("amount" metres). orbit: goes round its pivot ("radius" m, "speed" degrees per second). pulse: grows and shrinks ("amount" 0.1 = 10 %). blink: on and off ("speed" per second). Groups inside groups move together (an arm that swings on a body that bobs on a tower that turns).
 - Limits per building: 4000 parts and 400 KB. A whole city: 3 MB. Keep models reasonable so phones run them smoothly.

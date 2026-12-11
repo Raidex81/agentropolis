@@ -26,14 +26,16 @@ static func _col(v, def := Color(0.75, 0.77, 0.8)) -> Color:
 	return Color.html(s) if s != "" and Color.html_is_valid(s) else def
 
 ## The material of a part. Same look = same material, so parts can be merged into one mesh.
-static func material(p: Dictionary) -> Array:
+static func material(p: Dictionary, size := Vector3.ZERO) -> Array:
 	var kind := str(p.get("mat", "plain")).to_lower()
 	if not MATS.has(kind): kind = "plain"
+	# big plain walls get a fine plaster surface in their own colour, like the rest of the city
+	if kind == "plain" and maxf(size.x, maxf(size.y, size.z)) >= 3.0 and minf(size.x, size.y) >= 0.6 and p.has("color"): kind = "plaster"
 	var has_col := p.has("color")
 	var col := _col(p.get("color"), Color.WHITE if GROUND_KIND.has(kind) else Color(0.75, 0.77, 0.8))
 	var emit := _num(p.get("emit"), 0, 8, 0)
 	var op := _num(p.get("opacity"), 0.05, 1, 1)
-	var two := bool(p.get("two_sided", false)) or str(p.get("shape", "")) in ["plane", "quad"]
+	var two := bool(p.get("two_sided", false)) or str(p.get("shape", "")) in ["plane", "quad", "mesh"]
 	var key := "%s|%s|%.2f|%.2f|%s" % [kind, col.to_html(), emit, op, two]
 	if _cache.has(key): return [key, _cache[key]]
 	var m: Material
@@ -46,10 +48,10 @@ static func material(p: Dictionary) -> Array:
 		s.albedo_color = Color(col.r, col.g, col.b, op)
 		match kind:
 			"glass", "windows": s.metallic = 0.75; s.roughness = 0.06; s.albedo_color = Color(col.r * 0.45, col.g * 0.5, col.b * 0.6, op)
-			"light": s.emission_enabled = true; s.emission = col; s.emission_energy_multiplier = maxf(emit, 1.5)
+			"light": s.emission_enabled = true; s.emission = col; s.emission_energy_multiplier = clampf(emit, 0.8, 3.0)
 			_: s.roughness = 0.6; s.metallic = 0.1
 		if emit > 0 and kind != "light":
-			s.emission_enabled = true; s.emission = col; s.emission_energy_multiplier = emit
+			s.emission_enabled = true; s.emission = col; s.emission_energy_multiplier = minf(emit, 3.0) * 0.6
 		if op < 1: s.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		if two: s.cull_mode = BaseMaterial3D.CULL_DISABLED
 		m = s
@@ -144,7 +146,7 @@ static func _raw(p: Dictionary) -> Mesh:
 			var k = ts[i + j]
 			if not (k is float or k is int) or int(k) < 0 or int(k) >= n: ok = false
 		if not ok: continue
-		for j in range(3):
+		for j in [0, 2, 1]:
 			var k := int(ts[i + j])
 			var v := Vector3(_num(vs[k * 3], -300, 300, 0), _num(vs[k * 3 + 1], -300, 300, 0), _num(vs[k * 3 + 2], -300, 300, 0))
 			st.set_uv(Vector2(v.x + v.z, v.y)); st.add_vertex(v)
@@ -180,7 +182,8 @@ static func build(g: Node3D, model: Dictionary, bld: Buildings, budget: Dictiona
 		if par != "" and not groups_def.has(par): par = ""
 		if not gnodes.has(par): pending.append(name); continue
 		var piv := _vec(gd.get("pivot"), Vector3.ZERO)
-		var n := Node3D.new(); n.position = piv - (pivots[par] as Vector3); n.rotation_degrees = _vec(gd.get("rot"), Vector3.ZERO, 360)
+		var n := Node3D.new(); n.position = piv - (pivots[par] as Vector3)
+		n.basis = Basis.from_euler(_vec(gd.get("rot"), Vector3.ZERO, 360) * (PI / 180.0), EULER_ORDER_XYZ)
 		gnodes[par].add_child(n); gnodes[str(name)] = n; pivots[str(name)] = piv
 		var an = gd.get("anim")
 		if an is Dictionary: anims.append(_anim(n, an))
@@ -195,7 +198,7 @@ static func build(g: Node3D, model: Dictionary, bld: Buildings, budget: Dictiona
 		var grp := str(p.get("group", ""))
 		if not gnodes.has(grp): grp = ""
 		var node: Node3D = gnodes[grp]
-		var xf := Transform3D(Basis.from_euler(_vec(p.get("rot"), Vector3.ZERO, 360) * (PI / 180.0)).scaled(_vec(p.get("scale"), Vector3.ONE)), _vec(p.get("pos"), Vector3.ZERO) - pivots[grp])
+		var xf := Transform3D(Basis.from_euler(_vec(p.get("rot"), Vector3.ZERO, 360) * (PI / 180.0), EULER_ORDER_XYZ).scaled(_vec(p.get("scale"), Vector3.ONE)), _vec(p.get("pos"), Vector3.ZERO) - pivots[grp])
 		var shape := str(p.get("shape", "box"))
 		if shape == "text":
 			var l := Label3D.new(); l.text = str(p.get("text", "")).left(200); l.font_size = int(_num(p.get("size"), 8, 256, 64)); l.pixel_size = 0.01
@@ -214,12 +217,21 @@ static func build(g: Node3D, model: Dictionary, bld: Buildings, budget: Dictiona
 			bld.tower(hold, w, h, d, _col(p.get("color"), Color("#8d9aa8")), _num(p.get("lit"), 0, 1, 0.6), Vector3.ZERO, o2)
 			budget.verts -= 400
 			top = maxf(top, xf.origin.y + h); continue
+		if shape == "box" and str(p.get("mat", "")) == "windows":
+			# real windows, like the city's own towers
+			var sz := _vec(p.get("size"), Vector3.ONE * 2, 300).abs()
+			var hold2 := Node3D.new(); hold2.transform = xf.translated_local(Vector3(0, -sz.y / 2, 0)); node.add_child(hold2)
+			var fm := Geo.facade(_col(p.get("color"), Color("#8d9aa8")), _num(p.get("lit"), 0, 1, 0.55), float(hash(str(p.get("pos"))) % 100), int(_num(p.get("style"), 0, 3, 0)), Color.GRAY)
+			var mi2 := MeshInstance3D.new(); mi2.mesh = Geo.prism(sz.x, sz.z, sz.y, {"noparapet": true}); mi2.material_override = fm; hold2.add_child(mi2)
+			budget.verts -= 200
+			top = maxf(top, xf.origin.y + sz.y / 2); continue
 		var mesh := _shape(p)
 		if mesh == null: continue
+		if shape == "torus": xf = xf * Transform3D(Basis(Vector3.RIGHT, PI / 2), Vector3.ZERO)   # a torus stands up, facing +z (like three.js)
 		var nv := _verts(mesh)
 		if nv > int(budget.get("verts", 0)): continue
 		budget.verts -= nv
-		var mk: Array = material(p)
+		var mk: Array = material(p, mesh.get_aabb().size)
 		var key := "%s|%s" % [grp, mk[0]]
 		if not merge.has(key):
 			var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES); merge[key] = [st, mk[1], node]

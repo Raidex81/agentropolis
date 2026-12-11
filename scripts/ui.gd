@@ -136,6 +136,8 @@ func setup(m: Node, d: Dictionary, index: Dictionary) -> void:
 	d_body = VBoxContainer.new(); d_body.add_theme_constant_override("separation", 10); d_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL; sc.add_child(d_body)
 	# --- toast
 	toast_label = _lbl("", 15, INK, true); toast_label.visible = false; toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	toast_label.mouse_filter = Control.MOUSE_FILTER_STOP; toast_label.tooltip_text = "Click to close"
+	toast_label.gui_input.connect(func(ev): if ev is InputEventMouseButton and ev.pressed: toast_label.visible = false; toast_t = 0.0)
 	var ts := _panel(12); ts.border_color = Color(1, 0.7, 0.28); toast_label.add_theme_stylebox_override("normal", ts); add_child(toast_label)
 	get_viewport().size_changed.connect(_layout)
 	_layout()

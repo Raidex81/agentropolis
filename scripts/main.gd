@@ -357,9 +357,10 @@ func _unhandled_input(e: InputEvent) -> void:
 			if shared and shared.mode != "":
 				shared.map_click(_ground_point(e.position), k)
 			elif k != "": open(k)
-			elif shared and not shared.me.is_empty():
-				var c := shared.my_city()
+			else:
+				var c: Dictionary = shared.my_city() if shared else {}
 				if not c.is_empty() and c.buildings.is_empty() and SharedMap.rect_of(int(c.slot)).has_point(_ground_point(e.position)): ui.open_city()
+				elif ui.drawer.visible: ui.close()   # a click on the map, outside the panel: it goes away
 	elif e is InputEventScreenTouch and not e.pressed and e.index == 0:
 		pass
 	elif e is InputEventMouseMotion:
