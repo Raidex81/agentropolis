@@ -625,6 +625,7 @@ func _shots(dt: float) -> void:
 			if a.begins_with("--open="): open(a.substr(7))
 			if a == "--city": ui.open_city()
 			if a == "--edit": ui.edit_btn.button_pressed = true
+			if a == "--print-prompt": var pp: String = shared.change_prompt("make my city with my apps A and B"); print("PROMPT LEN ", pp.length()); print(pp.substr(pp.find("Buildings already"), 600))
 			if a == "--busy": _on_agents([{"task_id": "t1", "building": "riftgate-deals", "kind": "bug", "state": "working", "updated_at": "2026-12-11T13:00"}, {"task_id": "t2", "building": "yliop", "kind": "request", "state": "working", "updated_at": "2026-12-11T13:00"}])
 		if _shot == "": _shot = "-"
 	if _shot != "-":

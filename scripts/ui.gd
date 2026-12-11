@@ -642,7 +642,7 @@ func _import_section(c: Dictionary) -> void:
 		d_body.add_child(_lbl("Copy the prompt, give it to Claude with your city's page or app, and import the file it makes (it replaces your city here; keep the same keys and the connections others made to your buildings stay).", 13, MUTE))
 	var cp := _btn("Copy the prompt for Claude"); d_body.add_child(cp)
 	cp.pressed.connect(func():
-		DisplayServer.clipboard_set(SharedMap.PROMPT); toast("Prompt copied: paste it in Claude.", 5.0))
+		DisplayServer.clipboard_set(sh.prompt_full()); toast("Prompt copied: paste it in Claude.", 5.0))
 	var row := HBoxContainer.new(); d_body.add_child(row)
 	var imf := _btn("Import a city file"); var imp := _btn("Paste a city file")
 	for x in [imf, imp]:

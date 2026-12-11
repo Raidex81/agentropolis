@@ -890,11 +890,27 @@ func _has_key(c: Dictionary, k: String) -> bool:
 		if str(d.key) == k: return true
 	return false
 
+## What other cities have, so Claude can connect my buildings to them ("city name/key").
+func others_list() -> String:
+	var lines: Array = []
+	for b in main.data.buildings:
+		if b.get("hidden", false) or b.get("decor", false): continue
+		if b.has("city_id"):
+			if str(b.city_id) == str(me.get("id", "")): continue
+			lines.append("- %s/%s — %s (%s's city)" % [b.city_name, b.local, b.name, b.owner])
+		elif not b.sub and not b.ind and not b.plat and not b.docs and b.key != "aeroporto":
+			lines.append("- capital/%s — %s (Alfredo's capital): %s" % [b.key, b.name, str(b.kind)])
+	if lines.is_empty(): return ""
+	return "\n\nBuildings already on the map that my buildings can connect to (write \"b\" exactly like this):\n" + "\n".join(lines.slice(0, 160))
+
+func prompt_full() -> String:
+	return PROMPT + others_list()
+
 ## A request to Claude to change my city: my current city file goes with it, and Claude gives back the whole file changed.
 func change_prompt(request: String) -> String:
 	var fmt := PROMPT.substr(PROMPT.find("Write ONE JSON file"))
 	fmt = fmt.substr(0, fmt.find("Give me the file"))
-	return "I have a city of apps on the Agentropolis shared map (https://github.com/Raidex81/agentropolis). Change it as I ask below and give me back the WHOLE file my-city.json, changed, to download.\n\nWhat I want changed:\n\"\"\"\n%s\n\"\"\"\n\nKeep everything I did not ask to change exactly as it is: the same keys, places, names, texts and connections (others may have connected their buildings to mine by key). New buildings get new keys; put them in free spots inside my plot, not on a street.\n\nMy city file now:\n```json\n%s\n```\n\nThe format and its rules:\n%s\nGive me the file to download and check it is valid JSON. Then say in one or two lines what changed, and remind me: copy all its text and press My city › Paste a city file in Agentropolis." % [request, export_city(), fmt]
+	return "I have a city of apps on the Agentropolis shared map (https://github.com/Raidex81/agentropolis). Change it as I ask below and give me back the WHOLE file my-city.json, changed, to download.\n\nWhat I want changed:\n\"\"\"\n%s\n\"\"\"\n\nKeep everything I did not ask to change exactly as it is: the same keys, places, names, texts and connections (others may have connected their buildings to mine by key). New buildings get new keys; put them in free spots inside my plot, not on a street.\n\nMy city file now:\n```json\n%s\n```\n\nThe format and its rules:\n%s\nGive me the file to download and check it is valid JSON. Then say in one or two lines what changed, and remind me: copy all its text and press My city › Paste a city file in Agentropolis.%s" % [request, export_city(), fmt, others_list()]
 
 const PROMPT := """I want to put my city of apps into Agentropolis, a shared map where friends' cities sit next to each other (https://github.com/Raidex81/agentropolis). Make me the file my-city.json that Agentropolis imports. I have full freedom: every building and object can look exactly the way I want, and the streets and the land can have any shape.
 
