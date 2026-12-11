@@ -1,0 +1,72 @@
+# Downloads real, free (CC0) photo textures from Poly Haven into textures/ and commits them.
+# Run it from the Actions tab when the city needs new materials. Every texture is CC0: no credit required,
+# but CREDITS.md lists where each one comes from.
+name: Fetch textures
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  fetch:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Pick and download
+        run: |
+          set -e
+          mkdir -p textures
+          curl -sSL -A "Agentropolis" "https://api.polyhaven.com/assets?t=textures" -o all.json
+          # role: keywords to look for in the asset id, most downloaded first
+          python3 - <<'PY'
+          import json, subprocess, urllib.request
+          assets = json.load(open("all.json"))
+          roles = {
+            "asphalt":  ["asphalt"],
+            "grass":    ["grass", "lawn"],
+            "paving":   ["paving", "pavement", "sidewalk"],
+            "concrete": ["concrete_floor", "concrete"],
+            "plaza":    ["stone_tiles", "floor_tiles", "patterned_paving", "cobblestone"],
+            "brick":    ["red_brick", "brick"],
+            "plaster":  ["plaster", "painted_plaster"],
+            "metal":    ["metal_plate", "corrugated"],
+            "roof":     ["roof", "gravel"],
+            "sand":     ["sand"],
+            "riverbed": ["rocks", "pebbles"],
+            "wood":     ["wood_planks", "wood"],
+          }
+          used = set(); credits = []
+          for role, keys in roles.items():
+              cands = []
+              for k in keys:
+                  for aid, a in assets.items():
+                      if k in aid and aid not in used:
+                          cands.append((a.get("download_count", 0), aid, a.get("name", aid), a.get("authors", {})))
+                  if cands: break
+              if not cands:
+                  print("no asset for", role); continue
+              cands.sort(reverse=True)
+              _, aid, name, authors = cands[0]
+              used.add(aid)
+              files = json.load(urllib.request.urlopen(urllib.request.Request("https://api.polyhaven.com/files/" + aid, headers={"User-Agent": "Agentropolis"})))
+              maps = {"Diffuse": "albedo", "nor_gl": "normal", "Rough": "rough"}
+              for k, suffix in maps.items():
+                  try:
+                      url = files[k]["1k"]["jpg"]["url"]
+                  except KeyError:
+                      print("missing", k, "for", aid); continue
+                  subprocess.run(["curl", "-sSL", "-A", "Agentropolis", "-o", f"textures/{role}_{suffix}.jpg", url], check=True)
+              credits.append(f"| {role} | [{name}](https://polyhaven.com/a/{aid}) | {', '.join(authors)} | CC0 |")
+              print(role, "->", aid)
+          open("textures/CREDITS.md", "w").write("# Textures\n\nAll from [Poly Haven](https://polyhaven.com), CC0 (public domain).\n\n| Used for | Texture | Authors | Licence |\n|---|---|---|---|\n" + "\n".join(credits) + "\n")
+          PY
+          ls -la textures
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add textures
+          git commit -m "Textures: CC0 photo materials from Poly Haven" || echo "nothing new"
+          git push
