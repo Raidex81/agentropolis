@@ -84,7 +84,7 @@ func _check_update() -> void:
 
 func _download(url: String, tag: String) -> void:
 	var h := _http()
-	h.timeout = 300
+	h.timeout = 0  # no limit: big updates on slow connections must finish
 	h.download_file = "user://update.pck.part"
 	h.request_completed.connect(func(res, code, _hd, _body):
 		h.queue_free()

@@ -37,9 +37,9 @@ var t := 0.0
 
 func _ready() -> void:
 	# shader settings added after 1.0.0 must also exist when an older installed app loads a newer update pack
-	var have := RenderingServer.global_shader_parameter_get_list()
 	for g in ["info_mode", "focus_on", "night"]:
-		if not have.has(StringName(g)): RenderingServer.global_shader_parameter_add(g, RenderingServer.GLOBAL_VAR_TYPE_FLOAT, 0.0)
+		if not ProjectSettings.has_setting("shader_globals/" + g):
+			RenderingServer.global_shader_parameter_add(g, RenderingServer.GLOBAL_VAR_TYPE_FLOAT, 0.0)
 	mobile = OS.has_feature("mobile")
 	bug_re.compile(BUG)
 	data = JSON.parse_string(FileAccess.get_file_as_string("res://data/city.json"))
@@ -80,7 +80,7 @@ func _ready() -> void:
 	add_child(feed)
 	feed.agents_changed.connect(_on_agents)
 	feed.released.connect(func(repo, tag): take_off(repo, tag))
-	feed.update_ready.connect(func(v): ui.toast("Agentropolis %s is ready: it installs itself the next time you open the app." % v, 8.0))
+	feed.update_ready.connect(func(v): ui.show_update(v))
 	ui.set_status("%d buildings · %d connections · connecting to the city feed…" % [data.buildings.size(), links.list.size()])
 	ui.toast("Welcome to Agentropolis. Click a building to see what it is, or press Info view to colour the city by what each building does.", 8.0)
 
@@ -465,6 +465,7 @@ func _shots(dt: float) -> void:
 			if a == "--info": ui.info_btn.button_pressed = true
 			if a == "--plane": take_off("riftgate", "v2.0.18"); flights[-1].t = 9.0
 			if a == "--night": set_night(true)
+			if a == "--upd": ui.show_update("1.1.3")
 			if a.begins_with("--open="): open(a.substr(7))
 			if a == "--busy": _on_agents([{"task_id": "t1", "building": "riftgate-deals", "kind": "bug", "state": "working", "updated_at": "2026-12-11T13:00"}, {"task_id": "t2", "building": "yliop", "kind": "request", "state": "working", "updated_at": "2026-12-11T13:00"}])
 		if _shot == "": _shot = "-"

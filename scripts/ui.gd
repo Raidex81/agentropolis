@@ -11,6 +11,7 @@ signal focus_category(cat: String)
 signal send(key: String, text: String, special: String, extra: String, consent: bool)
 
 var main: Node
+var update_btn: Button
 var idx: Dictionary
 var data: Dictionary
 var top: PanelContainer
@@ -65,7 +66,10 @@ func setup(m: Node, d: Dictionary, index: Dictionary) -> void:
 	top = PanelContainer.new(); top.add_theme_stylebox_override("panel", _panel(16)); top.position = Vector2(14, 12); add_child(top)
 	var hb := HBoxContainer.new(); hb.add_theme_constant_override("separation", 10); top.add_child(hb)
 	var tb := VBoxContainer.new(); hb.add_child(tb)
-	tb.add_child(_lbl("Agentropolis", 22, INK, true, false))
+	var title := HBoxContainer.new(); tb.add_child(title)
+	title.add_child(_lbl("Agentropolis", 22, INK, true, false))
+	var ver := _lbl("v" + str(ProjectSettings.get_setting("application/config/version", "")), 13, MUTE, false, false)
+	ver.size_flags_vertical = Control.SIZE_SHRINK_END; title.add_child(ver)
 	status = _lbl("Connecting to the city feed…", 13, MUTE, false, false); tb.add_child(status)
 	search = LineEdit.new(); search.placeholder_text = "Find a building…  (Ctrl+F)"; search.custom_minimum_size = Vector2(260 * scale_ui, 40 * scale_ui)
 	search.add_theme_font_size_override("font_size", int(15 * scale_ui)); hb.add_child(search)
@@ -77,6 +81,12 @@ func setup(m: Node, d: Dictionary, index: Dictionary) -> void:
 	links_btn.toggled.connect(func(on): toggle_links.emit(on))
 	var night := _btn("Night"); night.toggle_mode = true; hb.add_child(night)
 	night.toggled.connect(func(on): toggle_night.emit(on))
+	update_btn = _btn("Update"); update_btn.visible = false; hb.add_child(update_btn)
+	update_btn.add_theme_color_override("font_color", Color(0.55, 0.95, 0.6))
+	update_btn.pressed.connect(func():
+		# restart straight into the new version (it is loaded at start by boot.gd)
+		OS.set_restart_on_exit(true, OS.get_cmdline_args())
+		get_tree().quit())
 	var help := _btn("?"); hb.add_child(help)
 	help.pressed.connect(func(): toast("Drag or W A S D to move · wheel to zoom · right/middle drag or arrows to turn · click a building to open it · Info view colours every building by what it is · Ctrl+F finds a building", 9.0))
 	results = ItemList.new(); results.visible = false; results.position = Vector2(14, 92 * scale_ui); results.custom_minimum_size = Vector2(420 * scale_ui, 0)
@@ -140,6 +150,14 @@ func _process(dt: float) -> void:
 	if Input.is_key_pressed(KEY_ESCAPE):
 		if search.has_focus(): search.release_focus(); results.visible = false
 		elif drawer.visible: close()
+
+func show_update(v: String) -> void:
+	if OS.has_feature("mobile"):
+		toast("Agentropolis %s is ready: it installs itself the next time you open the app." % v, 8.0)
+		return
+	update_btn.text = "Restart for v%s" % v.trim_prefix("v")
+	update_btn.visible = true
+	toast("Agentropolis %s is downloaded. It installs itself next time you open the app, or press \"Restart for v%s\" now." % [v, v.trim_prefix("v")], 9.0)
 
 func toast(t: String, secs := 6.0) -> void:
 	toast_label.text = t; toast_label.visible = true; toast_t = secs; _layout()
