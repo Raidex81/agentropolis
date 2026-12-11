@@ -6,6 +6,7 @@ render_mode cull_disabled;
 
 global uniform float info_mode;
 global uniform float focus_on;
+global uniform float night;
 
 uniform vec3 tint : source_color = vec3(0.45, 0.52, 0.6);
 uniform vec3 cat_color : source_color = vec3(0.6);
@@ -14,6 +15,11 @@ uniform float seed = 0.0;
 uniform float style = 0.0;      // 0 grid, 1 ribbon bands, 2 vertical fins
 uniform float focused = 0.0;    // 1 = part of what is selected
 uniform float glow_boost = 1.0;
+uniform sampler2D roof_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform bool has_roof_tex = false;
+uniform sampler2D wall_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform bool has_wall_tex = false;
+uniform vec3 wall_tint : source_color = vec3(1.0);
 
 varying vec3 wn;
 
@@ -29,29 +35,50 @@ void fragment() {
 		// roof: gravel with a few darker patches
 		vec2 g = floor(UV * 9.0);
 		float n = h21(g) * 0.5 + h21(floor(UV * 1.3)) * 0.5;
-		alb = vec3(0.30, 0.31, 0.33) * (0.8 + 0.4 * n);
-		met = 0.0; rough = 0.95;
+		alb = has_roof_tex ? texture(roof_tex, UV / 5.0).rgb * (0.85 + 0.25 * h21(floor(UV * 0.4))) : vec3(0.30, 0.31, 0.33) * (0.8 + 0.4 * n);
+		met = 0.0; rough = 0.9;
 	} else {
-		float colw = style > 1.5 ? 1.05 : (style > 0.5 ? 3.0 : 1.55);
-		float flh = 1.45;
+		bool punched = style > 2.5;                  // walls of brick or plaster with windows cut in
+		float colw = punched ? 1.9 : (style > 1.5 ? 1.05 : (style > 0.5 ? 3.0 : 1.55));
+		float flh = punched ? 1.6 : 1.45;
 		vec2 cell = vec2(UV.x / colw, UV.y / flh);
 		vec2 f = fract(cell);
 		vec2 id = floor(cell);
-		float mw = style > 1.5 ? 0.16 : 0.07;
-		float mull = step(f.x, mw) + step(1.0 - mw * 0.5, f.x);
-		float slab = (style > 0.5 && style < 1.5) ? step(f.y, 0.42) : step(f.y, 0.13);
-		float frame = clamp(mull + slab, 0.0, 1.0);
+		vec2 fw = max(fwidth(cell), vec2(1e-4));
+		float frame;
+		if (punched) {
+			// a window in the middle of each bay, with soft (antialiased) edges
+			vec2 dd = abs(f - vec2(0.5, 0.55));
+			vec2 hw = vec2(0.26, 0.28);
+			vec2 e = smoothstep(hw - fw, hw + fw, dd);
+			frame = max(e.x, e.y);
+		} else {
+			float mw = style > 1.5 ? 0.09 : 0.04;
+			float dx = min(f.x, 1.0 - f.x);
+			float mull = 1.0 - smoothstep(mw - fw.x, mw + fw.x, dx);
+			float sh = (style > 0.5 && style < 1.5) ? 0.42 : 0.13;
+			float slab = 1.0 - smoothstep(sh - fw.y, sh + fw.y, f.y);
+			frame = clamp(mull + slab, 0.0, 1.0);
+		}
 		float floor_on = step(h21(vec2(id.y, floor(id.x / 4.0)) + 0.17), lit);
 		float on = floor_on * step(h21(id + 3.1), 0.82);
-		float refl = 0.75 + 0.25 * h21(vec2(id.x * 0.37, id.y * 1.7));
-		vec3 glass = tint * 0.42 * refl + vec3(0.015);
-		vec3 framec = style > 1.5 ? vec3(0.78, 0.8, 0.82) : vec3(0.2, 0.22, 0.25);
+		float refl = 0.8 + 0.2 * h21(vec2(id.x * 0.37, id.y * 1.7));
+		vec3 glass = tint * 0.22 * refl + vec3(0.01, 0.012, 0.016);
+		vec3 framec;
+		if (punched) framec = has_wall_tex ? texture(wall_tex, UV / 3.0).rgb * wall_tint : wall_tint * 0.6;
+		else framec = style > 1.5 ? vec3(0.72, 0.74, 0.76) : vec3(0.16, 0.17, 0.19);
 		alb = mix(glass, framec, frame);
-		met = mix(0.9, 0.45, frame);
-		rough = mix(0.06, 0.45, frame);
+		met = mix(punched ? 0.3 : 0.78, punched ? 0.0 : 0.45, frame);
+		rough = mix(0.06, punched ? 0.85 : 0.4, frame);
+		// far away the pattern melts into its average colour instead of shimmering
+		float far = smoothstep(0.25, 0.7, max(fw.x, fw.y));
+		vec3 avg = mix(glass, framec, punched ? 0.75 : 0.25);
+		alb = mix(alb, avg, far);
 		float warm = h21(id + 7.7);
 		vec3 lc = mix(vec3(1.0, 0.76, 0.48), vec3(0.78, 0.88, 1.0), step(0.62, warm));
-		em = (1.0 - frame) * on * lc * (0.6 + 0.5 * h21(id + 1.3)) * 0.85 * glow_boost;
+		float win = (1.0 - frame) * (1.0 - far * 0.5);
+		em = win * on * lc * (0.6 + 0.5 * h21(id + 1.3)) * 0.85 * glow_boost * mix(0.0, 1.0, night);
+		alb += win * on * (1.0 - night) * vec3(0.04, 0.036, 0.03);
 	}
 	if (info_mode > 0.5) {
 		alb = mix(alb * 0.2, cat_color, 0.8);

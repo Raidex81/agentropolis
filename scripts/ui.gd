@@ -6,6 +6,7 @@ class_name UI
 signal pick(key: String)
 signal toggle_info(on: bool)
 signal toggle_links(on: bool)
+signal toggle_night(on: bool)
 signal focus_category(cat: String)
 signal send(key: String, text: String, special: String, extra: String, consent: bool)
 
@@ -74,6 +75,8 @@ func setup(m: Node, d: Dictionary, index: Dictionary) -> void:
 	info_btn.toggled.connect(func(on): toggle_info.emit(on))
 	links_btn = _btn("Connections"); links_btn.toggle_mode = true; links_btn.button_pressed = true; hb.add_child(links_btn)
 	links_btn.toggled.connect(func(on): toggle_links.emit(on))
+	var night := _btn("Night"); night.toggle_mode = true; hb.add_child(night)
+	night.toggled.connect(func(on): toggle_night.emit(on))
 	var help := _btn("?"); hb.add_child(help)
 	help.pressed.connect(func(): toast("Drag or W A S D to move · wheel to zoom · right/middle drag or arrows to turn · click a building to open it · Info view colours every building by what it is · Ctrl+F finds a building", 9.0))
 	results = ItemList.new(); results.visible = false; results.position = Vector2(14, 92 * scale_ui); results.custom_minimum_size = Vector2(420 * scale_ui, 0)

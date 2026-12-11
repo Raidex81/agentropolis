@@ -37,15 +37,37 @@ static func unlit(c, alpha := 1.0) -> StandardMaterial3D:
 		m.albedo_color.a = alpha
 	return m
 
-static func ground(kind: int) -> ShaderMaterial:
-	var key := "ground%d" % kind
+## Ground and wall materials: real photo textures (textures/, CC0) when present, drawn ones otherwise.
+## 0 grass, 1 asphalt, 2 paving, 3 concrete, 4 stone plaza, 5 sand, 6 river bed, 7 brick, 8 plaster, 9 metal, 10 wood
+const TEX_ROLE := {0: ["grass", 14.0, Color(0.62, 0.92, 0.5)], 1: ["asphalt", 7.0, Color(0.82, 0.82, 0.84)], 2: ["paving", 2.6, Color(1, 1, 1)],
+	3: ["concrete", 6.0, Color(1, 1, 1)], 4: ["plaza", 3.2, Color(1, 0.98, 0.95)], 5: ["sand", 6.0, Color(1, 0.95, 0.85)], 6: ["riverbed", 10.0, Color(0.8, 0.85, 0.8)],
+	7: ["brick", 3.0, Color(1, 1, 1)], 8: ["plaster", 4.0, Color(1, 1, 1)], 9: ["metal", 4.0, Color(1, 1, 1)], 10: ["wood", 2.0, Color(1, 1, 1)]}
+const TERRAIN := preload("res://shaders/terrain.gdshader")
+
+static func ground(kind: int, tint := Color(1, 1, 1)) -> ShaderMaterial:
+	var key := "ground%d|%s" % [kind, tint.to_html()]
 	if _mats.has(key):
 		return _mats[key]
 	var m := ShaderMaterial.new()
-	m.shader = GROUND
-	m.set_shader_parameter("kind", kind)
+	var role: Array = TEX_ROLE.get(kind, ["concrete", 6.0, Color.WHITE])
+	var base := "res://textures/%s_" % role[0]
+	if ResourceLoader.exists(base + "albedo.jpg"):
+		m.shader = TERRAIN
+		m.set_shader_parameter("albedo_tex", load(base + "albedo.jpg"))
+		if ResourceLoader.exists(base + "normal.jpg"): m.set_shader_parameter("normal_tex", load(base + "normal.jpg"))
+		if ResourceLoader.exists(base + "rough.jpg"): m.set_shader_parameter("rough_tex", load(base + "rough.jpg"))
+		m.set_shader_parameter("tile", role[1])
+		m.set_shader_parameter("tint", role[2] * tint)
+	else:
+		m.shader = GROUND
+		m.set_shader_parameter("kind", mini(kind, 5))
 	_mats[key] = m
 	return m
+
+## Commit a ground mesh with tangents (needed by the photo materials' bumps).
+static func commit(st: SurfaceTool) -> ArrayMesh:
+	st.generate_tangents()
+	return st.commit()
 
 static func facade(tint: Color, lit: float, seed: float, style: int, cat: Color) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
@@ -55,7 +77,20 @@ static func facade(tint: Color, lit: float, seed: float, style: int, cat: Color)
 	m.set_shader_parameter("seed", seed)
 	m.set_shader_parameter("style", float(style))
 	m.set_shader_parameter("cat_color", cat)
+	if _roof == null and ResourceLoader.exists("res://textures/concrete_albedo.jpg"):
+		_roof = load("res://textures/concrete_albedo.jpg")
+	if _roof != null:
+		m.set_shader_parameter("roof_tex", _roof); m.set_shader_parameter("has_roof_tex", true)
+	if style == 3:
+		# a brick or plaster building: plaster takes the building's colour, like Lisbon's painted facades
+		var brick := int(seed * 7.0) % 3 == 0
+		var path := "res://textures/%s_albedo.jpg" % ("brick" if brick else "plaster")
+		if ResourceLoader.exists(path):
+			m.set_shader_parameter("wall_tex", load(path)); m.set_shader_parameter("has_wall_tex", true)
+		m.set_shader_parameter("wall_tint", Color(1, 1, 1) if brick else tint.lightened(0.25))
 	return m
+
+static var _roof: Texture2D = null
 
 ## Vertical extrusion of a rectangle (or a circle when o.round) with optional twist, taper
 ## and lean that start at height fraction o.from, and a sloped roof cut (o.cut metres).

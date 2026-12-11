@@ -55,8 +55,8 @@ func _pads() -> void:
 	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for b in data.buildings:
 		if b.key in ["riftgate", "aeroporto", "agentropolis", "supabase"] or b.y0 > 0: continue
-		Geo.quad_at(st, Vector2(b.x, b.z), b.pad[0], b.pad[1], 0.05)
-	Geo.add(root, st.commit(), Geo.ground(3), Vector3.ZERO, Vector3.ZERO, false)
+		Geo.quad_at(st, Vector2(b.x, b.z), b.pad[0], b.pad[1], 0.04)
+	Geo.add(root, Geo.commit(st), Geo.ground(3), Vector3.ZERO, Vector3.ZERO, false)
 
 # ---------- streets ----------
 func _roads() -> void:
@@ -76,10 +76,10 @@ func _roads() -> void:
 		var pts: Array = r.pts
 		for i in range(1, pts.size()):
 			var a := Vector2(pts[i - 1][0], pts[i - 1][1]); var b := Vector2(pts[i][0], pts[i][1])
-			Geo.strip(deck, a, b, RW * 2, 0.06)
+			Geo.strip(deck, a, b, RW * 2, 0.12)
 			var d := (b - a).normalized(); var n := Vector2(-d.y, d.x)
 			for sd in [-1, 1]:
-				Geo.strip(pave, a + n * sd * (RW + 0.78), b + n * sd * (RW + 0.78), 1.36, 0.05, 0.0)
+				Geo.strip(pave, a + n * sd * (RW + 0.78), b + n * sd * (RW + 0.78), 1.36, 0.08, 0.0)
 			var L := a.distance_to(b)
 			# occupancy for trees
 			var t := 0.0
@@ -92,7 +92,7 @@ func _roads() -> void:
 			while t < L - 1.0:
 				var p := a + d * t
 				if not near_node.call(p, RW + 3.2):
-					Geo.strip(paint, p, p + d * 1.4, 0.12, 0.075)
+					Geo.strip(paint, p, p + d * 1.4, 0.12, 0.14)
 				t += 4.2
 			for sd in [-1, 1]:
 				t = 0.0
@@ -100,7 +100,7 @@ func _roads() -> void:
 					var p := a + d * t
 					var q := a + d * minf(L, t + 2.0)
 					if not near_node.call((p + q) / 2, RW + 2.4):
-						Geo.strip(paint, p + n * sd * (RW - 0.12), q + n * sd * (RW - 0.12), 0.1, 0.074)
+						Geo.strip(paint, p + n * sd * (RW - 0.12), q + n * sd * (RW - 0.12), 0.1, 0.14)
 					t += 2.0
 			# lamps every 13 m, alternating sides
 			if not r.drive:
@@ -118,23 +118,23 @@ func _roads() -> void:
 	# every street end is a joint: a square of road and the pavement corners around it
 	for k in nodes:
 		var c: Vector2 = nodes[k]
-		Geo.quad_at(deck, c, RW * 2, RW * 2, 0.059)
+		Geo.quad_at(deck, c, RW * 2, RW * 2, 0.12)
 		for sx in [-1, 1]:
 			for sz in [-1, 1]:
-				Geo.quad_at(pave, c + Vector2(sx, sz) * (RW + 0.78), 1.36, 1.36, 0.05)
+				Geo.quad_at(pave, c + Vector2(sx, sz) * (RW + 0.78), 1.36, 1.36, 0.08)
 	# zebra crossings on every arm of a crossroads and across driveways
 	for x in xings:
 		for ang in [0.0, PI / 2]:
 			var u := Vector2(cos(ang), sin(ang)); var pp := Vector2(-u.y, u.x)
 			for sd in [-1, 1]:
 				for j in range(-2, 3):
-					Geo.quad_at(paint, Vector2(x.x, x.z) + u * sd * (RW + 0.98) + pp * j * 0.62, 0.32, 1.25, 0.076, ang)
+					Geo.quad_at(paint, Vector2(x.x, x.z) + u * sd * (RW + 0.98) + pp * j * 0.62, 0.32, 1.25, 0.142, ang)
 	for m in mouths:
 		var u2 := Vector2(cos(m.ang), sin(m.ang)); var pp2 := Vector2(-u2.y, u2.x); var sd3 := 1 if m.ang == 0 else -1
 		for j in range(-2, 3):
-			Geo.quad_at(paint, Vector2(m.x, m.z) + u2 * sd3 * (RW + 0.98) + pp2 * j * 0.62, 0.32, 1.25, 0.076, m.ang)
-	Geo.add(root, deck.commit(), Geo.ground(1), Vector3.ZERO, Vector3.ZERO, false)
-	Geo.add(root, pave.commit(), Geo.ground(2), Vector3.ZERO, Vector3.ZERO, false)
+			Geo.quad_at(paint, Vector2(m.x, m.z) + u2 * sd3 * (RW + 0.98) + pp2 * j * 0.62, 0.32, 1.25, 0.142, m.ang)
+	Geo.add(root, Geo.commit(deck), Geo.ground(1), Vector3.ZERO, Vector3.ZERO, false)
+	Geo.add(root, Geo.commit(pave), Geo.ground(2), Vector3.ZERO, Vector3.ZERO, false)
 	Geo.add(root, paint.commit(), Geo.mat(0xdedcd2, 0, 0.6, 0.15, 0x8a8a80), Vector3.ZERO, Vector3.ZERO, false)
 	_lamps(lamps)
 	_traffic_lights()
@@ -173,14 +173,14 @@ func _river() -> void:
 	var water := ShaderMaterial.new(); water.shader = load("res://shaders/water.gdshader")
 	var pm := PlaneMesh.new(); pm.size = Vector2(W, L + 1800); pm.subdivide_width = 4; pm.subdivide_depth = 60
 	Geo.add(root, pm, water, Vector3(x, -0.42, 0), Vector3.ZERO, false)
-	Geo.add(root, Geo.box(W, 1, L), Geo.mat(0x2a2f2a, 0, 1), Vector3(x, -2, 0), Vector3.ZERO, false)
+	Geo.add(root, Geo.box(W, 1, L), Geo.ground(6), Vector3(x, -1.4, 0), Vector3.ZERO, false)
 	for sd in [-1, 1]:
 		Geo.add(root, Geo.box(0.8, 1.6, L), Geo.ground(4), Vector3(x + sd * (W / 2 - 0.4), -0.8, 0), Vector3.ZERO, false)
 	var rail := Geo.mat(0xb8bec6, 0.8, 0.3)
 	var z := -float(R)
 	while z <= R + 0.1:
 		var span := W + 1.6; var half := RW + 1.32 + 0.95
-		Geo.add(root, Geo.box(span, 0.7, half * 2), Geo.ground(3), Vector3(x, -0.3, z), Vector3.ZERO, false)
+		Geo.add(root, Geo.box(span, 0.7, half * 2), Geo.ground(3), Vector3(x, -0.34, z), Vector3.ZERO, false)
 		for sd in [-1, 1]:
 			var arch := Geo.torus(W * 0.42, 0.45, 40)
 			var am := Geo.add(root, arch, Geo.mat(0x9a958c, 0, 0.8), Vector3(x, -0.7, z + sd * (half - 0.3)), Vector3(PI / 2, 0, 0))
@@ -243,9 +243,9 @@ func _fill_city() -> void:
 
 func _park(G: Node3D, bx: float, bz: float) -> void:
 	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	Geo.quad_at(st, Vector2(bx, bz), BLOCK - 8, 3, 0.03)
-	Geo.quad_at(st, Vector2(bx, bz), 3, BLOCK - 8, 0.031)
-	Geo.add(G, st.commit(), Geo.ground(4), Vector3.ZERO, Vector3.ZERO, false)
+	Geo.quad_at(st, Vector2(bx, bz), BLOCK - 8, 3, 0.035)
+	Geo.quad_at(st, Vector2(bx, bz), 3, BLOCK - 8, 0.036)
+	Geo.add(G, Geo.commit(st), Geo.ground(4), Vector3.ZERO, Vector3.ZERO, false)
 	var water := ShaderMaterial.new(); water.shader = load("res://shaders/water.gdshader")
 	var pond := CylinderMesh.new(); pond.top_radius = 6.5; pond.bottom_radius = 6.5; pond.height = 0.05; pond.radial_segments = 40
 	Geo.add(G, pond, water, Vector3(bx + 9, 0.04, bz - 9), Vector3.ZERO, false)
@@ -253,7 +253,7 @@ func _park(G: Node3D, bx: float, bz: float) -> void:
 	Geo.add(G, rim, Geo.ground(4), Vector3(bx + 9, 0.05, bz - 9), Vector3.ZERO, false)
 	Geo.add(G, Geo.cyl(0.6, 0.9, 1.2, 14), Geo.mat(0xd8d0be), Vector3(bx + 9, 0.6, bz - 9))
 	for k in range(6):
-		Geo.add(G, Geo.box(1.8, 0.45, 0.6), Geo.mat(0x6b4a2a), Vector3(bx + (3 if k % 2 else -3), 0.45, bz - 16 + k * 6.5))
+		Geo.add(G, Geo.box(1.8, 0.45, 0.6), Geo.ground(10), Vector3(bx + (3 if k % 2 else -3), 0.45, bz - 16 + k * 6.5))
 	mark(bx + 9, bz - 9, 15, 15)
 	for k in range(30):
 		var x := bx + (rng.randf() - 0.5) * (BLOCK - 10); var z := bz + (rng.randf() - 0.5) * (BLOCK - 10)
@@ -283,7 +283,7 @@ func _industry() -> void:
 			if taken or (here.size() > 0 and rng.randf() < 0.5): continue
 			bld.industry(G, Vector3(x, 0, z), kinds[rng.randi() % kinds.size()])
 			mark(x, z, 18, 18)
-	Geo.add(G, lot.commit(), Geo.ground(3), Vector3.ZERO, Vector3.ZERO, false)
+	Geo.add(G, Geo.commit(lot), Geo.ground(3), Vector3.ZERO, Vector3.ZERO, false)
 
 ## A skyline of towers beyond the edges, for depth.
 func _outskirts() -> void:

@@ -71,6 +71,7 @@ func _ready() -> void:
 	ui.toggle_links.connect(_set_links)
 	ui.focus_category.connect(_focus_category)
 	ui.send.connect(_send)
+	ui.toggle_night.connect(set_night)
 	feed = Feed.new()
 	add_child(feed)
 	feed.agents_changed.connect(_on_agents)
@@ -79,50 +80,63 @@ func _ready() -> void:
 	ui.set_status("%d buildings · %d connections · connecting to the city feed…" % [data.buildings.size(), links.list.size()])
 	ui.toast("Welcome to Agentropolis. Click a building to see what it is, or press Info view to colour the city by what each building does.", 8.0)
 
-# ---------- light, sky and air ----------
+# ---------- light, sky and air: a clear afternoon by default, or a city night ----------
+var env: Environment
+var sun: DirectionalLight3D
+var fill: DirectionalLight3D
+var is_night := false
+
 func _environment() -> void:
-	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.06, 0.1, 0.24)
-	sky_mat.sky_horizon_color = Color(0.78, 0.55, 0.46)
-	sky_mat.ground_horizon_color = Color(0.35, 0.3, 0.3)
-	sky_mat.ground_bottom_color = Color(0.05, 0.05, 0.06)
-	sky_mat.sun_angle_max = 18.0
-	sky_mat.sky_curve = 0.12
-	var sky := Sky.new(); sky.sky_material = sky_mat
-	var env := Environment.new()
+	env = Environment.new()
 	env.background_mode = Environment.BG_SKY
-	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 0.55
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
-	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = 1.1
+	env.tonemap_mode = Environment.TONE_MAPPER_AGX
 	env.glow_enabled = true
-	env.glow_intensity = 0.55
-	env.glow_bloom = 0.05
-	env.glow_hdr_threshold = 1.1
+	env.glow_bloom = 0.02
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.42, 0.4, 0.5)
-	env.fog_density = 0.0011
-	env.fog_sky_affect = 0.25
+	env.adjustment_enabled = true
+	env.adjustment_saturation = 1.12
+	env.adjustment_contrast = 1.06
 	if not mobile:
-		env.ssao_enabled = true
-		env.ssao_radius = 1.6
-		env.ssao_intensity = 1.6
-		env.ssr_enabled = true
-		env.ssr_max_steps = 48
+		env.ssao_enabled = true; env.ssao_radius = 1.4; env.ssao_intensity = 1.4; env.ssao_power = 1.6
+		env.ssil_enabled = true; env.ssil_radius = 6.0
+		env.ssr_enabled = true; env.ssr_max_steps = 48
 	var we := WorldEnvironment.new(); we.environment = env; add_child(we)
-	var sun := DirectionalLight3D.new()
-	sun.light_color = Color(1.0, 0.82, 0.66)
-	sun.light_energy = 1.25
-	sun.rotation_degrees = Vector3(-24, -128, 0)
+	sun = DirectionalLight3D.new()
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 260.0 if mobile else 420.0
-	sun.shadow_blur = 1.5
+	sun.directional_shadow_max_distance = 260.0 if mobile else 450.0
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	sun.shadow_blur = 1.2
+	sun.shadow_bias = 0.04
+	sun.shadow_normal_bias = 1.2
 	add_child(sun)
-	var fill := DirectionalLight3D.new()
-	fill.light_color = Color(0.55, 0.65, 0.95); fill.light_energy = 0.25; fill.rotation_degrees = Vector3(-50, 40, 0)
-	add_child(fill)
+	fill = DirectionalLight3D.new(); add_child(fill)
+	set_night(false)
+
+func set_night(on: bool) -> void:
+	is_night = on
+	RenderingServer.global_shader_parameter_set("night", 1.0 if on else 0.0)
+	var sky := Sky.new()
+	if on:
+		var sm := ProceduralSkyMaterial.new()
+		sm.sky_top_color = Color(0.03, 0.05, 0.13); sm.sky_horizon_color = Color(0.35, 0.28, 0.34)
+		sm.ground_horizon_color = Color(0.18, 0.15, 0.17); sm.ground_bottom_color = Color(0.03, 0.03, 0.04); sm.sky_curve = 0.1
+		sky.sky_material = sm
+		env.ambient_light_energy = 0.45; env.tonemap_exposure = 1.25; env.glow_intensity = 0.7; env.glow_hdr_threshold = 1.0
+		env.fog_light_color = Color(0.2, 0.22, 0.3); env.fog_density = 0.0009; env.fog_aerial_perspective = 0.2; env.fog_sun_scatter = 0.0
+		sun.light_color = Color(0.62, 0.7, 1.0); sun.light_energy = 0.35; sun.rotation_degrees = Vector3(-38, -128, 0)
+		fill.light_color = Color(1.0, 0.75, 0.5); fill.light_energy = 0.12; fill.rotation_degrees = Vector3(-60, 40, 0)
+	else:
+		var ps := PhysicalSkyMaterial.new()
+		ps.rayleigh_coefficient = 2.2; ps.mie_coefficient = 0.004; ps.mie_eccentricity = 0.8; ps.turbidity = 8.0
+		ps.sun_disk_scale = 1.0; ps.ground_color = Color(0.35, 0.36, 0.33); ps.energy_multiplier = 1.0
+		sky.sky_material = ps
+		env.ambient_light_energy = 1.0; env.tonemap_exposure = 1.0; env.glow_intensity = 0.35; env.glow_hdr_threshold = 1.3
+		env.fog_light_color = Color(0.74, 0.82, 0.93); env.fog_density = 0.00028; env.fog_aerial_perspective = 0.35; env.fog_sun_scatter = 0.12
+		sun.light_color = Color(1.0, 0.96, 0.9); sun.light_energy = 2.2; sun.rotation_degrees = Vector3(-47, -135, 0)
+		fill.light_color = Color(0.6, 0.72, 1.0); fill.light_energy = 0.18; fill.rotation_degrees = Vector3(-55, 45, 0)
+	env.sky = sky
 
 # ---------- labels and the info view ----------
 func _label(b: Dictionary) -> void:
@@ -287,7 +301,7 @@ func _on_agents(rows: Array) -> void:
 		if not traffic.fleet.has(id) or traffic.fleet[id].state != "out":
 			if traffic.dispatch(id, w[0], w[1], w[2]) and w[0] == "fire":
 				ui.toast("Claude is fixing a bug in %s: a fire truck is on its way." % idx[w[2]].name, 7.0)
-	smoke.emitting = work + wait > 0
+	for sm in smokes: sm.emitting = work + wait > 0
 	ui.set_status("%d working · %d queued · %d buildings · city feed online" % [work, wait, data.buildings.size()])
 	if ui.cur != "": ui.open(ui.cur, _agents_for(ui.cur), links.connected(ui.cur))
 
@@ -323,33 +337,35 @@ func _send(key: String, text: String, special: String, extra: String, consent: b
 	ui.toast("Claude is opening with your request ready (also copied). Send it there, and the agent will show up here when it starts.", 8.0)
 
 # ---------- smoke, zeppelin, planes, minimap ----------
+var smokes: Array = []
 func _smoke() -> void:
-	smoke = GPUParticles3D.new()
 	var pm := ParticleProcessMaterial.new()
-	pm.direction = Vector3(0.25, 1, 0); pm.spread = 12; pm.initial_velocity_min = 1.6; pm.initial_velocity_max = 2.4
-	pm.gravity = Vector3(0.5, 0.15, 0); pm.scale_min = 1.2; pm.scale_max = 2.0
-	var curve := Curve.new(); curve.add_point(Vector2(0, 0.4)); curve.add_point(Vector2(1, 3.2))
+	pm.direction = Vector3(0.2, 1, 0); pm.spread = 10; pm.initial_velocity_min = 1.8; pm.initial_velocity_max = 2.6
+	pm.gravity = Vector3(0.6, 0.2, 0.1); pm.scale_min = 1.4; pm.scale_max = 2.2
+	var curve := Curve.new(); curve.add_point(Vector2(0, 0.5)); curve.add_point(Vector2(1, 4.0))
 	var ct := CurveTexture.new(); ct.curve = curve; pm.scale_curve = ct
-	var grad := Gradient.new(); grad.set_color(0, Color(0.75, 0.76, 0.78, 0.0)); grad.add_point(0.12, Color(0.72, 0.73, 0.75, 0.75)); grad.set_color(grad.get_point_count() - 1, Color(0.6, 0.62, 0.66, 0.0))
+	var grad := Gradient.new(); grad.set_color(0, Color(0.5, 0.5, 0.52, 0.0)); grad.add_point(0.1, Color(0.52, 0.53, 0.55, 0.85)); grad.set_color(grad.get_point_count() - 1, Color(0.7, 0.71, 0.74, 0.0))
 	var gt := GradientTexture1D.new(); gt.gradient = grad; pm.color_ramp = gt
-	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE; pm.emission_sphere_radius = 0.5
-	smoke.process_material = pm
-	var q := QuadMesh.new(); q.size = Vector2(1.6, 1.6)
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE; pm.emission_sphere_radius = 0.4
+	var q := QuadMesh.new(); q.size = Vector2(1.8, 1.8)
 	var m := StandardMaterial3D.new(); m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
 	m.vertex_color_use_as_albedo = true; m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	var img := Image.create(64, 64, false, Image.FORMAT_RGBA8)
 	for y in range(64):
 		for x in range(64):
 			var d := Vector2(x - 31.5, y - 31.5).length() / 31.5
-			img.set_pixel(x, y, Color(1, 1, 1, clampf(1.0 - d, 0, 1) ** 1.6))
+			img.set_pixel(x, y, Color(1, 1, 1, clampf(1.0 - d, 0, 1) ** 1.5))
 	m.albedo_texture = ImageTexture.create_from_image(img)
 	q.material = m
-	smoke.draw_pass_1 = q
-	smoke.amount = 60 if mobile else 120
-	smoke.lifetime = 7.0
-	smoke.emitting = false
-	smoke.position = bld.chimneys[0] if bld.chimneys.size() > 0 else Vector3(48, 13, 92)
-	add_child(smoke)
+	var spots: Array = bld.chimneys if bld.chimneys.size() > 0 else [Vector3(48, 13, 92)]
+	for p in spots:
+		var sm := GPUParticles3D.new()
+		sm.process_material = pm; sm.draw_pass_1 = q
+		sm.amount = 50 if mobile else 90; sm.lifetime = 8.0; sm.emitting = false
+		sm.visibility_aabb = AABB(Vector3(-20, -2, -20), Vector3(60, 60, 40))
+		sm.position = p
+		add_child(sm); smokes.append(sm)
+	smoke = smokes[0]
 
 const SLIDES := [["riftgate", "Riftgate", "All your worlds. One gateway.", "Windows · Mac · Web · Android", Color("#7b54d6")],
 	["yliop", "Yliop", "Your life in one place", "Windows · Web · Android", Color("#2f6ff0")],
@@ -443,6 +459,8 @@ func _shots(dt: float) -> void:
 				rig.target = Vector3(float(v[0]), 0, float(v[1])); rig.yaw = float(v[2]); rig.pitch = float(v[3]); rig.dist = float(v[4])
 				rig._t = rig.target; rig._yaw = rig.yaw; rig._pitch = rig.pitch; rig._dist = rig.dist
 			if a == "--info": ui.info_btn.button_pressed = true
+			if a == "--plane": take_off("riftgate", "v2.0.18"); flights[-1].t = 9.0
+			if a == "--night": set_night(true)
 			if a.begins_with("--open="): open(a.substr(7))
 			if a == "--busy": _on_agents([{"task_id": "t1", "building": "riftgate-deals", "kind": "bug", "state": "working", "updated_at": "2026-12-11T13:00"}, {"task_id": "t2", "building": "yliop", "kind": "request", "state": "working", "updated_at": "2026-12-11T13:00"}])
 		if _shot == "": _shot = "-"

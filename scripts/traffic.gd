@@ -4,6 +4,7 @@ class_name Traffic
 ## All of them are MultiMesh instances: hundreds cost a handful of draw calls.
 
 const RW := 1.6
+const CAR_LEN := {"car": 3.6, "taxi": 3.6, "van": 3.9, "bus": 7.6}
 
 var root: Node3D
 var data: Dictionary
@@ -71,21 +72,45 @@ func _car_mesh(kind: String) -> ArrayMesh:
 	m.surface_set_material(3, Geo.mat(0xff2a3a, 0, 0.5, 4.0, 0xff2a3a))
 	return m
 
+## Appends a primitive to st as one body part (UV2.x = part, UV2.y = sub-part) for the walking shader.
+static func _part(st: SurfaceTool, mesh: Mesh, xf: Transform3D, part: int, sub := 0) -> void:
+	var arr := mesh.surface_get_arrays(0)
+	var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]; var ns: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+	var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+	var nb := xf.basis.inverse().transposed()
+	for i in idx:
+		st.set_normal((nb * ns[i]).normalized()); st.set_uv2(Vector2(part, sub)); st.add_vertex(xf * vs[i])
+
 func _person_mesh() -> ArrayMesh:
-	var clothes := SurfaceTool.new(); clothes.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var skin := SurfaceTool.new(); skin.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var legs := SurfaceTool.new(); legs.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var torso := CapsuleMesh.new(); torso.radius = 0.2; torso.height = 0.75; torso.radial_segments = 8; torso.rings = 2
-	clothes.append_from(torso, 0, Transform3D(Basis().scaled(Vector3(1, 1, 0.7)), Vector3(0, 1.22, 0)))
-	for sd in [-1, 1]:
-		clothes.append_from(Geo.cyl(0.05, 0.045, 0.6, 6), 0, Transform3D(Basis(Vector3.FORWARD, sd * 0.08), Vector3(sd * 0.25, 1.15, 0)))
-		legs.append_from(Geo.cyl(0.075, 0.055, 0.88, 6), 0, Transform3D(Basis(), Vector3(sd * 0.09, 0.45, 0)))
-	skin.append_from(Geo.sphere(0.11, 8), 0, Transform3D(Basis().scaled(Vector3(0.95, 1.1, 1)), Vector3(0, 1.72, 0)))
-	var m := clothes.commit(); skin.commit(m); legs.commit(m)
-	var cm := StandardMaterial3D.new(); cm.vertex_color_use_as_albedo = true; cm.roughness = 0.8
-	m.surface_set_material(0, cm)
-	m.surface_set_material(1, Geo.mat(0xd9a57a, 0, 0.6))
-	m.surface_set_material(2, Geo.mat(0x22252c, 0, 0.85))
+	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var T := func(p: Vector3, s := Vector3.ONE, rx := 0.0, rz := 0.0) -> Transform3D:
+		return Transform3D(Basis.from_euler(Vector3(rx, 0, rz)).scaled(s), p)
+	var sph := func(r: float, seg := 10) -> SphereMesh: return Geo.sphere(r, seg)
+	# legs (1 left, 2 right): thigh, shin, shoe
+	for k in [[1, 0.09], [2, -0.09]]:
+		_part(st, Geo.cyl(0.072, 0.06, 0.45, 8), T.call(Vector3(k[1], 0.715, 0)), k[0])
+		_part(st, sph.call(0.062, 8), T.call(Vector3(k[1], 0.5, 0)), k[0])
+		_part(st, Geo.cyl(0.058, 0.045, 0.43, 8), T.call(Vector3(k[1], 0.285, 0)), k[0])
+		_part(st, Geo.box(0.1, 0.08, 0.26), T.call(Vector3(k[1], 0.04, 0.05)), k[0], 1)
+	# body: hips, torso, shoulders, belt
+	_part(st, Geo.cyl(0.15, 0.155, 0.18, 12), T.call(Vector3(0, 0.98, 0), Vector3(1, 1, 0.72)), 0)
+	_part(st, Geo.cyl(0.19, 0.155, 0.5, 14), T.call(Vector3(0, 1.22, 0), Vector3(1, 1, 0.62)), 0)
+	_part(st, Geo.cyl(0.158, 0.158, 0.04, 12), T.call(Vector3(0, 1.0, 0), Vector3(1, 1, 0.75)), 0, 1)
+	for sd in [-1, 1]: _part(st, sph.call(0.075, 10), T.call(Vector3(0.2 * sd, 1.41, 0)), 0)
+	# arms (3 left, 4 right): upper arm, forearm (sleeve), hand
+	for k in [[3, 0.215], [4, -0.215]]:
+		_part(st, Geo.cyl(0.05, 0.043, 0.29, 8), T.call(Vector3(k[1], 1.28, 0), Vector3.ONE, 0.0, -signf(k[1]) * 0.06), k[0])
+		_part(st, Geo.cyl(0.042, 0.034, 0.27, 8), T.call(Vector3(k[1] * 1.04, 1.0, 0.0)), k[0])
+		_part(st, sph.call(0.045, 8), T.call(Vector3(k[1] * 1.05, 0.84, 0.0), Vector3(0.8, 1.1, 0.7)), k[0], 1)
+	# neck, head, hair
+	_part(st, Geo.cyl(0.045, 0.05, 0.1, 8), T.call(Vector3(0, 1.5, 0)), 5)
+	_part(st, sph.call(0.105, 14), T.call(Vector3(0, 1.66, 0.005), Vector3(0.92, 1.12, 1.0)), 5)
+	_part(st, Geo.box(0.035, 0.03, 0.02), T.call(Vector3(0, 1.64, 0.105)), 5)
+	var cap := SphereMesh.new(); cap.radius = 0.114; cap.height = 0.114; cap.is_hemisphere = true; cap.radial_segments = 14; cap.rings = 5
+	_part(st, cap, T.call(Vector3(0, 1.675, -0.012), Vector3(0.96, 1.05, 1.04), -0.3), 6)
+	var m := st.commit()
+	var sm := ShaderMaterial.new(); sm.shader = preload("res://shaders/person.gdshader")
+	m.surface_set_material(0, sm)
 	return m
 
 func build(n_cars: int, n_people: int) -> void:
@@ -113,7 +138,7 @@ func build(n_cars: int, n_people: int) -> void:
 		mm_cars[k].set_instance_color(idx[k], c)
 		idx[k] += 1
 		cars.append(car)
-	mm_people = MultiMesh.new(); mm_people.transform_format = MultiMesh.TRANSFORM_3D; mm_people.use_colors = true; mm_people.mesh = _person_mesh(); mm_people.instance_count = n_people
+	mm_people = MultiMesh.new(); mm_people.transform_format = MultiMesh.TRANSFORM_3D; mm_people.use_colors = true; mm_people.use_custom_data = true; mm_people.mesh = _person_mesh(); mm_people.instance_count = n_people
 	var mp := MultiMeshInstance3D.new(); mp.multimesh = mm_people; mp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; root.add_child(mp)
 	var tops := [Color("#1f2a3d"), Color("#16171a"), Color("#5a5e66"), Color("#d9d9d6"), Color("#b59f80"), Color("#4f5338"), Color("#5a2228"), Color("#3d5170"), Color("#8a6a48"), Color("#a33b32")]
 	for i in range(n_people):
@@ -121,6 +146,7 @@ func build(n_cars: int, n_people: int) -> void:
 		people.append({"r": ri, "s": rng.randf() * roads[ri].len, "dir": 1 if rng.randf() < 0.5 else -1, "side": 1 if rng.randf() < 0.5 else -1,
 			"v": 1.1 + rng.randf() * 0.5, "ph": rng.randf() * TAU, "stop": 0.0, "next": 5 + rng.randf() * 25, "pos": Vector3.ZERO, "yaw": 0.0, "snap": true})
 		mm_people.set_instance_color(i, tops[rng.randi() % tops.size()])
+		people[i]["skin"] = pow(rng.randf(), 1.6)
 
 # ---------- lights ----------
 func light_go(xing_key: String, axis: int) -> bool:
@@ -190,13 +216,20 @@ func step(dt: float) -> void:
 		var r: Dictionary = roads[c.r]
 		var rem: float = r.len - c.s if c.dir > 0 else c.s
 		var target: float = c.v
-		# the car ahead on the same lane
-		var key := "%d|%d" % [c.r, c.dir]
-		for o in by_road.get(key, []):
-			if is_same(o, c): continue
-			var gap: float = (o.s - c.s) * c.dir
-			if gap > 0 and gap < 9.0:
-				target = minf(target, maxf(0.0, (gap - 4.5) * 1.2))
+		# anything ahead in this lane (on this road or the next), keeping a gap that depends on both lengths
+		var f := Vector2(sin(c.yaw), cos(c.yaw))
+		var my_len: float = CAR_LEN[c.kind]
+		for o in cars:
+			if is_same(o, c) or o.inside > 0: continue
+			var d := Vector2(o.pos.x - c.pos.x, o.pos.z - c.pos.z)
+			var ahead := d.dot(f)
+			if ahead <= 0.0 or ahead > 18.0: continue
+			var lat := absf(d.x * f.y - d.y * f.x)
+			if lat > 1.45: continue
+			var fo := Vector2(sin(o.yaw), cos(o.yaw))
+			var gap: float = ahead - (my_len + CAR_LEN[o.kind]) * 0.5
+			if fo.dot(f) > 0.3 or (ahead < 7.0 and c.i + hash(c.kind) > o.i + hash(o.kind)):
+				target = minf(target, maxf(0.0, (gap - 1.4) * 1.4))
 		# red light ahead
 		var node: String = r.ends[1 if c.dir > 0 else 0]
 		if not r.drive and is_xing(node) and rem < 12.0 and rem > RW + 1.6 and not light_go(node, r.axis):
@@ -220,7 +253,7 @@ func step(dt: float) -> void:
 		else:
 			c.pos = c.pos.lerp(p, minf(1.0, dt * 8.0))
 			c.yaw = lerp_angle(c.yaw, pt[1], minf(1.0, dt * 5.0))
-		mm.set_instance_transform(c.i, Transform3D(Basis(Vector3.UP, c.yaw), c.pos + Vector3(0, 0.06, 0)))
+		mm.set_instance_transform(c.i, Transform3D(Basis(Vector3.UP, c.yaw), c.pos + Vector3(0, 0.12, 0)))
 	# people
 	for i in range(people.size()):
 		var w: Dictionary = people[i]
@@ -245,8 +278,8 @@ func step(dt: float) -> void:
 		else:
 			w.pos = w.pos.lerp(p2, minf(1.0, dt * 6.0))
 		w.yaw = lerp_angle(w.yaw, pt2[1], minf(1.0, dt * 6.0))
-		var bob := absf(sin(t * 6.5 * w.v + w.ph)) * 0.04 if w.stop <= 0 else 0.0
-		mm_people.set_instance_transform(i, Transform3D(Basis(Vector3.UP, w.yaw), w.pos + Vector3(0, 0.05 + bob, 0)))
+		mm_people.set_instance_transform(i, Transform3D(Basis(Vector3.UP, w.yaw), w.pos + Vector3(0, 0.08, 0)))
+		mm_people.set_instance_custom_data(i, Color(fmod(w.ph / TAU, 1.0), (w.v - 1.1) / 0.5, 0.0 if w.stop > 0 else 1.0, w.skin))
 	_step_fleet(dt)
 
 # ---------- vehicles on duty (fire trucks, agent vans) ----------
@@ -336,7 +369,7 @@ func _step_fleet(dt: float) -> void:
 		var f := (b - a).normalized() * (1 if v.state == "out" else -1)
 		var right := Vector2(-f.y, f.x)
 		p += right * 0.8
-		v.node.position = Vector3(p.x, 0.05, p.y)
+		v.node.position = Vector3(p.x, 0.12, p.y)
 		v.node.rotation.y = atan2(f.x, f.y)
 		var on := int(t * 5.0) % 2
 		var ls: Array = v.node.get_meta("lights")

@@ -151,7 +151,7 @@ func arch(g: Node3D, a: String, s: float, h: float, c: Color, label: String, y0:
 			spinners.append(globe)
 			top = y0 + h * 0.45 + s * 1.2
 		"library":
-			var stone := Geo.mat(0xd8d0be, 0.0, 0.75)
+			var stone := Geo.ground(8, Color(0.95, 0.93, 0.88))
 			Geo.add(g, Geo.box(s * 1.15, 0.8, s), stone, Vector3(0, y0 + 0.4, 0))
 			for i in range(5):
 				Geo.add(g, Geo.cyl(0.3, 0.35, h * 0.3, 12), stone, Vector3(-s * 0.45 + i * s * 0.225, y0 + 0.8 + h * 0.15, s * 0.4))
@@ -170,7 +170,7 @@ func arch(g: Node3D, a: String, s: float, h: float, c: Color, label: String, y0:
 			for sd in [-1, 1]:
 				Geo.add(g, Geo.box(s * 0.44, 0.12, 0.05), Geo.mat(0x9a2f2f), Vector3(sd * s * 0.17, y0 + h * 0.75 + s * 0.08, s * 0.35 + 0.27), Vector3(0, 0, sd * 0.55))
 		"clock":
-			Geo.add(g, Geo.box(s * 0.6, h, s * 0.6), Geo.mat(0xb9ad98, 0, 0.85), Vector3(0, y0 + h / 2, 0))
+			Geo.add(g, Geo.box(s * 0.6, h, s * 0.6), Geo.ground(7), Vector3(0, y0 + h / 2, 0))
 			for k in range(4):
 				var a_ := k * PI / 2
 				var f := Node3D.new(); f.position = Vector3(sin(a_) * (s * 0.3 + 0.03), y0 + h * 0.82, cos(a_) * (s * 0.3 + 0.03)); f.rotation.y = a_; g.add_child(f)
@@ -189,7 +189,7 @@ func arch(g: Node3D, a: String, s: float, h: float, c: Color, label: String, y0:
 			Geo.add(g, Geo.box(0.9, s * 0.3, 0.2), red, Vector3(0, y0 + h * 0.45, s * 0.45 + 0.1), Vector3.ZERO, false)
 			Geo.add(g, Geo.cyl(s * 0.26, s * 0.26, 0.1, 24), Geo.mat(0x3a3e44), Vector3(0, y0 + h + 0.05, -s * 0.1))
 		"pyramid":
-			var sand := Geo.mat(0xc9a36a, 0, 0.85)
+			var sand := Geo.ground(5)
 			var y2 := y0
 			for k in range(5):
 				var w := s * 1.2 * (1.0 - k * 0.17); var t := h / 5.0
@@ -198,7 +198,7 @@ func arch(g: Node3D, a: String, s: float, h: float, c: Color, label: String, y0:
 			spinners.append(gem)
 			top = y0 + h + 2
 		"fortress":
-			var st2 := Geo.mat(0x7d7468, 0, 0.9)
+			var st2 := Geo.ground(4, Color(0.75, 0.72, 0.68))
 			Geo.add(g, Geo.cyl(s * 0.42, s * 0.48, h, 8), st2, Vector3(0, y0 + h / 2, 0))
 			for k in range(8):
 				var a2 := k / 8.0 * TAU
@@ -223,7 +223,7 @@ func arch(g: Node3D, a: String, s: float, h: float, c: Color, label: String, y0:
 						mx = max(mx, (k + 1) * cc)
 			top = y0 + mx
 		"vault":
-			Geo.add(g, Geo.box(s * 1.15, h * 0.55, s * 0.95), Geo.mat(0xb9ad98, 0, 0.85), Vector3(0, y0 + h * 0.275, 0))
+			Geo.add(g, Geo.box(s * 1.15, h * 0.55, s * 0.95), Geo.ground(8, Color(0.9, 0.86, 0.78)), Vector3(0, y0 + h * 0.275, 0))
 			for i in range(4):
 				Geo.add(g, Geo.cyl(0.35, 0.4, h * 0.5, 12), Geo.mat(0xe2dccf, 0, 0.7), Vector3(-s * 0.42 + i * s * 0.28, y0 + h * 0.25, s * 0.5))
 			Geo.add(g, Geo.box(s * 1.3, 0.6, s * 1.1), Geo.mat(0xd8d0be, 0, 0.7), Vector3(0, y0 + h * 0.55 + 0.3, 0))
@@ -305,12 +305,12 @@ func build(b: Dictionary) -> Dictionary:
 				Geo.add(g, Geo.box(w + 0.08, 0.16, w + 0.08), Geo.mat(0x9fdcff, 0, 0.4, 1.6, 0x6fb8ff), Vector3(0, top * (0.28 + k * 0.24), 0), Vector3.ZERO, false)
 		sign_text(g, b.name, cc, Vector3(0, 2.2, w / 2 + 0.06), 48)
 	elif b.docs:
-		var stone := Geo.mat(0xd8d0be, 0, 0.75)
+		var stone := Geo.ground(8, Color(0.95, 0.93, 0.88))
 		Geo.add(g, Geo.box(13, 0.9, 10), stone, Vector3(0, 0.45, 0))
 		tower(g, 11, 4.8, 5.5, c, 0.6, Vector3(0, 0.9, -1.6), {"style": 1, "noparapet": true}, cc)
 		for i in range(6):
 			Geo.add(g, Geo.cyl(0.32, 0.38, 4.8, 14), stone, Vector3(-5 + i * 2, 3.3, 3.4))
-		Geo.add(g, Geo.box(13.4, 0.7, 10.4), Geo.mat(0xbdb3a0, 0, 0.7), Vector3(0, 6.05, 0))
+		Geo.add(g, Geo.box(13.4, 0.7, 10.4), stone, Vector3(0, 6.05, 0))
 		var paper := Geo.mat(0xfff6e0, 0, 0.5, 1.2, 0xffe2a8)
 		for sd in [-1, 1]:
 			Geo.add(g, Geo.box(2.6, 0.08, 3.4), paper, Vector3(sd * 1.25, 8.2, -1.4), Vector3(0, 0, sd * 0.32))
@@ -324,7 +324,7 @@ func build(b: Dictionary) -> Dictionary:
 func _car_park(g: Node3D) -> void:
 	var lot := SurfaceTool.new(); lot.begin(Mesh.PRIMITIVE_TRIANGLES)
 	Geo.quad_at(lot, Vector2(0, 6.6), 15, 3.6, 0.02)
-	Geo.add(g, lot.commit(), Geo.ground(1), Vector3.ZERO, Vector3.ZERO, false)
+	Geo.add(g, Geo.commit(lot), Geo.ground(1), Vector3.ZERO, Vector3.ZERO, false)
 	var cols := [0xe9ecef, 0x111317, 0x9aa1a8, 0x1f2f4f, 0x8c1c1c]
 	for i in range(5):
 		Geo.add(g, Geo.box(0.08, 0.02, 3.2), Geo.mat(0xdedcd2), Vector3(-6 + i * 3, 0.04, 6.6), Vector3.ZERO, false)
@@ -415,7 +415,6 @@ func _main(g: Node3D, b: Dictionary, c: Color, cc: Color) -> float:
 				chimneys.append(g.position + Vector3(x, 12.7, -3.5))
 			return t4 + 4
 		"escola":
-			Geo.add(g, Geo.box(13, 5, 6), Geo.mat(0xe2b23e, 0, 0.7), Vector3(0, 2.5, -1))
 			tower(g, 13.2, 5, 6.2, Color("#f2c14e"), 0.7, Vector3(0, 0, -1), {"style": 1, "noparapet": true}, cc)
 			return _school(g, c, cc)
 		"ideas":
@@ -433,7 +432,7 @@ func _main(g: Node3D, b: Dictionary, c: Color, cc: Color) -> float:
 			spinners.append(reel)
 			return 20.0
 		"fire":
-			var brick := Geo.mat(0x8b3a2e, 0, 0.88)
+			var brick := Geo.ground(7)
 			Geo.add(g, Geo.box(16, 7, 10), brick, Vector3(0, 3.5, 0))
 			Geo.add(g, Geo.box(16.4, 0.5, 10.4), Geo.mat(0xd6d0c4, 0, 0.7), Vector3(0, 7.2, 0))
 			for i in range(3):
@@ -457,7 +456,7 @@ func _school(g: Node3D, c: Color, cc: Color) -> float:
 
 ## Agentropolis's own building: a city hall with a colonnade, a drum and a glass dome.
 func _city_hall(g: Node3D, c: Color, cc: Color) -> float:
-	var stone := Geo.mat(0xe4dccb, 0, 0.7)
+	var stone := Geo.ground(8, Color(1, 0.97, 0.9))
 	Geo.add(g, Geo.box(26, 1.2, 20), Geo.ground(4), Vector3(0, 0.3, 0))
 	for k in range(3):
 		Geo.add(g, Geo.box(20 - k * 0.0, 0.35, 2.2 - k * 0.6), stone, Vector3(0, 1.05 + k * 0.35, 9 - k * 0.6))
@@ -494,10 +493,10 @@ func _crane(g: Node3D, p: Vector3, h: float, jib: float) -> void:
 func _airport(g: Node3D, b: Dictionary) -> float:
 	var apron := SurfaceTool.new(); apron.begin(Mesh.PRIMITIVE_TRIANGLES)
 	Geo.quad_at(apron, Vector2(0, 0), 50, 84, 0.02, PI / 2)
-	Geo.add(g, apron.commit(), Geo.ground(3), Vector3.ZERO, Vector3.ZERO, false)
+	Geo.add(g, Geo.commit(apron), Geo.ground(3), Vector3.ZERO, Vector3.ZERO, false)
 	var rw := SurfaceTool.new(); rw.begin(Mesh.PRIMITIVE_TRIANGLES)
 	Geo.quad_at(rw, Vector2(15, 0), 80, 9, 0.04, PI / 2)
-	Geo.add(g, rw.commit(), Geo.ground(1), Vector3.ZERO, Vector3.ZERO, false)
+	Geo.add(g, Geo.commit(rw), Geo.ground(1), Vector3.ZERO, Vector3.ZERO, false)
 	for i in range(14):
 		Geo.add(g, Geo.box(0.3, 0.02, 3), Geo.mat(0xf2f2f2, 0, 0.5, 0.4), Vector3(15, 0.06, -38 + i * 5.8), Vector3.ZERO, false)
 	tower(g, 8, 6, 40, Color("#cfd8e8"), 0.85, Vector3(-15, 0, 0), {"style": 1}, Color("#ff6b8a"))
@@ -511,18 +510,85 @@ func _airport(g: Node3D, b: Dictionary) -> float:
 		_plane(g, Vector3(-4, 0, z), Color("#e8eef8"), 1.3)
 	return 22.0
 
-## A simple airliner (also used for take-offs).
-func _plane(g: Node3D, p: Vector3, tail: Color, sc := 1.0) -> Node3D:
-	var n := Node3D.new(); n.position = p; n.scale = Vector3.ONE * sc; g.add_child(n)
-	var white := Geo.mat(0xf4f6fb, 0.4, 0.35)
-	Geo.add(n, Geo.cyl(0.62, 0.62, 9, 20), white, Vector3(0, 1.4, 0), Vector3(PI / 2, 0, 0))
-	Geo.add(n, Geo.sphere(0.62, 16), white, Vector3(0, 1.4, 4.5))
-	Geo.add(n, Geo.cyl(0.62, 0.15, 2, 20), white, Vector3(0, 1.5, -5.4), Vector3(PI / 2, 0, 0))
-	Geo.add(n, Geo.box(10, 0.15, 1.8), white, Vector3(0, 1.2, 0.3), Vector3(0, 0, 0))
-	Geo.add(n, Geo.box(3.8, 0.12, 1), white, Vector3(0, 1.6, -5.4))
-	Geo.add(n, Geo.box(0.12, 2, 1.4), Geo.mat(tail, 0.3, 0.4), Vector3(0, 2.5, -5.6))
+## The airliner: a one-piece fuselage (rounded nose, tail cone that sweeps up), swept wings with
+## engines, tail wings and a fin in the app's colour (also used for take-offs).
+static func _fuse_r(z: float) -> float:
+	if z > 3.0: return 0.62 * sqrt(maxf(0.0, 1.0 - pow((z - 3.0) / 1.4, 2.0)))
+	if z < -2.6: return 0.62 - (-2.6 - z) / 3.0 * 0.5
+	return 0.62
+static func _fuse_y(z: float) -> float:
+	if z < -2.6: return (-2.6 - z) / 3.0 * 0.42
+	if z > 3.0: return -(z - 3.0) / 1.4 * 0.12
+	return 0.0
+
+static var _plane_meshes := {}
+
+static func _fuselage() -> ArrayMesh:
+	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var nz := 60; var na := 24
+	var z0 := -5.6; var z1 := 4.4
+	var ring := func(k: int) -> Array:
+		var z := z0 + (z1 - z0) * k / nz
+		var r := _fuse_r(z); var yc := _fuse_y(z)
+		var pts: Array = []
+		for i in range(na + 1):
+			var a := TAU * i / na
+			pts.append(Vector3(cos(a) * r, yc + sin(a) * r, z))
+		return pts
+	var prev: Array = ring.call(0)
+	for k in range(1, nz + 1):
+		var cur: Array = ring.call(k)
+		for i in range(na):
+			for v in [prev[i], cur[i], cur[i + 1], prev[i], cur[i + 1], prev[i + 1]]:
+				st.add_vertex(v)
+		prev = cur
+	st.generate_normals()
+	return st.commit()
+
+## A flat, swept wing in the x/z plane: span along +x, chord along z (sweeps back to -z).
+static func _wing(span: float, root_: float, tip: float, sweep: float, th := 0.12) -> ArrayMesh:
+	var p := [Vector2(0, root_ / 2), Vector2(span, root_ / 2 - sweep), Vector2(span, root_ / 2 - sweep - tip), Vector2(0, -root_ / 2)]
+	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for y in [0.0, th]:
+		for t in [[0, 1, 2], [0, 2, 3]]:
+			for i in t: st.add_vertex(Vector3(p[i].x, y, p[i].y))
+	for i in range(4):
+		var j := (i + 1) % 4
+		var a: Vector2 = p[i]; var b: Vector2 = p[j]
+		for v in [Vector3(a.x, 0, a.y), Vector3(b.x, 0, b.y), Vector3(b.x, th, b.y), Vector3(a.x, 0, a.y), Vector3(b.x, th, b.y), Vector3(a.x, th, a.y)]:
+			st.add_vertex(v)
+	st.generate_normals()
+	return st.commit()
+
+static func _fin() -> ArrayMesh:
+	# a fin in the y/z plane: leading edge sweeps back and up
+	var p := [Vector2(0, 0), Vector2(-1.6, 0), Vector2(-2.3, 2.1), Vector2(-1.6, 2.1)]
+	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for x in [-0.05, 0.05]:
+		for t in [[0, 1, 2], [0, 2, 3]]:
+			for i in t: st.add_vertex(Vector3(x, p[i].y, p[i].x))
+	st.generate_normals()
+	return st.commit()
+
+func _plane(g: Node3D, pos: Vector3, tail: Color, sc := 1.0) -> Node3D:
+	if _plane_meshes.is_empty():
+		_plane_meshes = {"body": _fuselage(), "wing": _wing(4.2, 2.0, 0.7, 1.7), "stab": _wing(1.7, 1.1, 0.45, 0.8, 0.08), "fin": _fin()}
+	var n := Node3D.new(); n.position = pos; n.scale = Vector3.ONE * sc; g.add_child(n)
+	var white := StandardMaterial3D.new(); white.albedo_color = Color("#f4f6fb"); white.metallic = 0.35; white.roughness = 0.3; white.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var paint := StandardMaterial3D.new(); paint.albedo_color = tail; paint.metallic = 0.4; paint.roughness = 0.35; paint.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var body := Node3D.new(); body.position.y = 1.45; n.add_child(body)
+	Geo.add(body, _plane_meshes.body, white)
 	for sd in [-1, 1]:
-		Geo.add(n, Geo.cyl(0.32, 0.32, 1.4, 14), Geo.mat(0xb8c0cc, 0.8, 0.3), Vector3(sd * 2.2, 0.85, 0.8), Vector3(PI / 2, 0, 0))
+		var w := Geo.add(body, _plane_meshes.wing, white, Vector3(sd * 0.4, -0.3, 0.6)); w.scale.x = sd
+		Geo.add(body, Geo.cyl(0.32, 0.27, 1.3, 16), Geo.mat(0x1a2030, 0.5, 0.4), Vector3(sd * 1.9, -0.62, 0.9), Vector3(PI / 2, 0, 0))
+		var st := Geo.add(body, _plane_meshes.stab, white, Vector3(sd * 0.12, _fuse_y(-4.7) - 0.02, -4.55)); st.scale.x = sd
+		Geo.add(body, Geo.box(0.03, 0.14, 5.2), Geo.mat(0x9fdcff, 0.2, 0.2, 1.2), Vector3(sd * 0.61, 0.18, 0.4), Vector3.ZERO, false)
+		Geo.add(body, Geo.box(0.02, 0.16, 7.5), paint, Vector3(sd * 0.625, -0.12, 0.3), Vector3.ZERO, false)
+	Geo.add(body, _plane_meshes.fin, paint, Vector3(0, _fuse_y(-4.3) + _fuse_r(-4.3) - 0.08, -3.55))
+	for gx in [-1.9, 1.9]:
+		Geo.add(n, Geo.cyl(0.05, 0.05, 0.8, 6), Geo.mat(0x333333), Vector3(gx * 0.55, 0.5, 0.9))
+	Geo.add(n, Geo.cyl(0.05, 0.05, 0.8, 6), Geo.mat(0x333333), Vector3(0, 0.6, 3.6))
+	beacon(body, Vector3(0, 0.62, 0))
 	return n
 
 # ---------- ordinary city buildings ----------
@@ -531,6 +597,9 @@ func filler_tower(G: Node3D, pos: Vector3, fw: float, fd: float, h: float, kind:
 	var g := Node3D.new(); g.position = pos; G.add_child(g)
 	var tints := [Color("#6f8799"), Color("#7e8c96"), Color("#5d7282"), Color("#8f7b66"), Color("#9aa2aa"), Color("#56707a")]
 	var tint: Color = tints[rng.randi() % tints.size()]
+	var walls := [Color("#e8d6b0"), Color("#f0e6d6"), Color("#e7b98f"), Color("#d9a38a"), Color("#c9d6c8"), Color("#f2e1a6"), Color("#d4dfe8")]
+	if kind == "box" and rng.randf() < 0.6 or (h < 16 and rng.randf() < 0.5):
+		tint = walls[rng.randi() % walls.size()]; kind = "masonry"
 	var lit := 0.3 + rng.randf() * 0.45
 	var gray := Color("#5a5e66")
 	var yb := 0.0
@@ -555,6 +624,9 @@ func filler_tower(G: Node3D, pos: Vector3, fw: float, fd: float, h: float, kind:
 				tower(g, s * 0.42, h, s * 0.42, tint, lit, Vector3(sd * s * 0.3, yb, 0), {"taper": 0.85, "from": 0.6, "style": 2}, gray)
 			Geo.add(g, Geo.box(s * 0.25, 1.6, s * 0.25), Geo.mat(0x9aa2aa, 0.7, 0.2, 0.3, 0xffe0b0), Vector3(0, yb + h * 0.62, 0))
 		"slab": tower(g, fw * 0.9, h, s * 0.6, tint, lit, Vector3(0, yb, 0), {"cut": h * 0.3, "style": 1}, gray)
+		"masonry":
+			tower(g, s, h, s * 0.9, tint, lit, Vector3(0, yb, 0), {"style": 3}, gray)
+			Geo.add(g, Geo.box(s + 0.3, 0.3, s * 0.9 + 0.3), Geo.mat(0x8a8580, 0, 0.8), Vector3(0, yb + h + 0.1, 0))
 		_: tower(g, s, h, s, tint, lit, Vector3(0, yb, 0), {}, gray)
 	filler_mats.append_array(mats)
 
