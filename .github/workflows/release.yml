@@ -1,0 +1,73 @@
+# Builds Agentropolis for Windows and Android with Godot and publishes a GitHub release.
+# Run it from the Actions tab, or push a tag like v1.0.1. The app's version comes from project.godot.
+name: Release
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+env:
+  GODOT_VERSION: "4.8"
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Godot and export templates
+        run: |
+          set -e
+          base=https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable
+          curl -sSL -o godot.zip "$base/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q godot.zip && mv Godot_v${GODOT_VERSION}-stable_linux.x86_64 godot && chmod +x godot
+          curl -sSL -o tpl.tpz "$base/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          mkdir -p ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
+          unzip -q -j tpl.tpz 'templates/windows_release_x86_64.exe' 'templates/windows_debug_x86_64.exe' 'templates/android_release.apk' 'templates/android_debug.apk' 'templates/version.txt' -d ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable/
+          rm tpl.tpz godot.zip
+
+      - name: Android signing (a key made for this build; updates arrive as a new pack, so the APK rarely changes)
+        run: |
+          set -e
+          keytool -genkeypair -v -keystore release.keystore -alias agentropolis -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass "build-${{ github.run_id }}" -keypass "build-${{ github.run_id }}" -dname "CN=Agentropolis, O=Raidex81, C=PT" >/dev/null
+          echo "GODOT_ANDROID_KEYSTORE_RELEASE_PATH=$PWD/release.keystore" >> $GITHUB_ENV
+          echo "GODOT_ANDROID_KEYSTORE_RELEASE_USER=agentropolis" >> $GITHUB_ENV
+          echo "GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD=build-${{ github.run_id }}" >> $GITHUB_ENV
+          mkdir -p ~/.config/godot
+          printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/android_sdk_path = "%s"\nexport/android/java_sdk_path = "%s"\n' "$ANDROID_SDK_ROOT" "$JAVA_HOME_17_X64" > ~/.config/godot/editor_settings-${GODOT_VERSION%.*}.tres
+          cp ~/.config/godot/editor_settings-${GODOT_VERSION%.*}.tres ~/.config/godot/editor_settings-${GODOT_VERSION}.tres
+
+      - name: Import and check
+        run: |
+          ./godot --headless --path . --import
+          ./godot --headless --path . --quit-after 120 2>&1 | tee run.log
+          if grep -q "SCRIPT ERROR" run.log; then echo "Script errors"; exit 1; fi
+
+      - name: Export
+        run: |
+          set -e
+          mkdir -p build/windows build/android
+          ./godot --headless --path . --export-release "Windows Desktop" build/windows/Agentropolis.exe
+          ./godot --headless --path . --export-pack "Windows Desktop" build/agentropolis.pck
+          ./godot --headless --path . --export-release "Android" build/android/Agentropolis.apk
+          ./godot --headless --path . --export-pack "Android" build/agentropolis-android.pck
+          (cd build/windows && zip -q -9 ../Agentropolis-Windows.zip Agentropolis.exe Agentropolis.pck)
+          ls -la build build/android
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          v=$(sed -n 's/^config\/version="\(.*\)"/\1/p' project.godot)
+          notes="Agentropolis $v. Windows: unzip Agentropolis-Windows.zip and open Agentropolis.exe. Android: install Agentropolis.apk. After that, new versions install themselves on the next start."
+          if gh release view "v$v" >/dev/null 2>&1; then
+            gh release upload "v$v" build/Agentropolis-Windows.zip build/agentropolis.pck build/android/Agentropolis.apk build/agentropolis-android.pck --clobber
+          else
+            gh release create "v$v" --title "Agentropolis $v" --notes "$notes" build/Agentropolis-Windows.zip build/agentropolis.pck build/android/Agentropolis.apk build/agentropolis-android.pck
+          fi

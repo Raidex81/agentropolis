@@ -1,0 +1,485 @@
+extends Node3D
+## Agentropolis: the city of Alfredo's apps, their sections, the outside sources they read
+## and Claude's agents at work. Everything is built from data/city.json at start.
+
+const BUG := "(?i)\\bbugs?\\b|\\bfix|corrig|\\berro|\\berror|crash|broken|avaria|not working|n[aã]o funciona"
+
+var data: Dictionary
+var idx := {}
+var bld: Buildings
+var world: World
+var traffic: Traffic
+var links: Links
+var ui: UI
+var feed: Feed
+var rig: CameraRig
+var labels := {}
+var info_discs: Array = []
+var mobile := false
+var info_on := false
+var focus_key := ""
+var focus_cat := ""
+var press_pos := Vector2(-1, -1)
+var hover_t := 0.0
+var blink_t := 0.0
+var smoke: GPUParticles3D
+var zep: Node3D
+var zep_vp: SubViewport
+var zep_slide := -1
+var zep_a := 0.0
+var mini_vp: SubViewport
+var mini_cam: Camera3D
+var mini_t := 0.0
+var flights: Array = []
+var bug_re := RegEx.new()
+var known_states := {}
+var t := 0.0
+
+func _ready() -> void:
+	mobile = OS.has_feature("mobile")
+	bug_re.compile(BUG)
+	data = JSON.parse_string(FileAccess.get_file_as_string("res://data/city.json"))
+	for b in data.buildings:
+		b["top"] = 10.0
+		idx[b.key] = b
+	_environment()
+	bld = Buildings.new(self)
+	world = World.new(self, data, bld)
+	world.build()
+	for b in data.buildings:
+		var r := bld.build(b)
+		b.top = r.top; b["node"] = r.node; b["mats"] = r.mats; b["cat"] = r.cat
+		_label(b)
+		_info_disc(b)
+	links = Links.new(self)
+	links.build(data, idx)
+	traffic = Traffic.new(self, data, world)
+	traffic.build(40 if mobile else 90, 100 if mobile else 240)
+	rig = CameraRig.new()
+	add_child(rig)
+	var X0 := float(data.xMin) - 10.0; var H := float(data.HALF)
+	rig.bounds = Rect2(X0, -H, H + 90 - X0, H * 2)
+	_smoke()
+	_zeppelin()
+	_minimap()
+	ui = UI.new()
+	add_child(ui)
+	ui.setup(self, data, idx)
+	ui.minimap.texture = mini_vp.get_texture()
+	ui.pick.connect(open)
+	ui.toggle_info.connect(_set_info)
+	ui.toggle_links.connect(_set_links)
+	ui.focus_category.connect(_focus_category)
+	ui.send.connect(_send)
+	feed = Feed.new()
+	add_child(feed)
+	feed.agents_changed.connect(_on_agents)
+	feed.released.connect(func(repo, tag): take_off(repo, tag))
+	feed.update_ready.connect(func(v): ui.toast("Agentropolis %s is ready: it installs itself the next time you open the app." % v, 8.0))
+	ui.set_status("%d buildings · %d connections · connecting to the city feed…" % [data.buildings.size(), links.list.size()])
+	ui.toast("Welcome to Agentropolis. Click a building to see what it is, or press Info view to colour the city by what each building does.", 8.0)
+
+# ---------- light, sky and air ----------
+func _environment() -> void:
+	var sky_mat := ProceduralSkyMaterial.new()
+	sky_mat.sky_top_color = Color(0.06, 0.1, 0.24)
+	sky_mat.sky_horizon_color = Color(0.78, 0.55, 0.46)
+	sky_mat.ground_horizon_color = Color(0.35, 0.3, 0.3)
+	sky_mat.ground_bottom_color = Color(0.05, 0.05, 0.06)
+	sky_mat.sun_angle_max = 18.0
+	sky_mat.sky_curve = 0.12
+	var sky := Sky.new(); sky.sky_material = sky_mat
+	var env := Environment.new()
+	env.background_mode = Environment.BG_SKY
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_energy = 0.55
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.tonemap_exposure = 1.1
+	env.glow_enabled = true
+	env.glow_intensity = 0.55
+	env.glow_bloom = 0.05
+	env.glow_hdr_threshold = 1.1
+	env.fog_enabled = true
+	env.fog_light_color = Color(0.42, 0.4, 0.5)
+	env.fog_density = 0.0011
+	env.fog_sky_affect = 0.25
+	if not mobile:
+		env.ssao_enabled = true
+		env.ssao_radius = 1.6
+		env.ssao_intensity = 1.6
+		env.ssr_enabled = true
+		env.ssr_max_steps = 48
+	var we := WorldEnvironment.new(); we.environment = env; add_child(we)
+	var sun := DirectionalLight3D.new()
+	sun.light_color = Color(1.0, 0.82, 0.66)
+	sun.light_energy = 1.25
+	sun.rotation_degrees = Vector3(-24, -128, 0)
+	sun.shadow_enabled = true
+	sun.directional_shadow_max_distance = 260.0 if mobile else 420.0
+	sun.shadow_blur = 1.5
+	add_child(sun)
+	var fill := DirectionalLight3D.new()
+	fill.light_color = Color(0.55, 0.65, 0.95); fill.light_energy = 0.25; fill.rotation_degrees = Vector3(-50, 40, 0)
+	add_child(fill)
+
+# ---------- labels and the info view ----------
+func _label(b: Dictionary) -> void:
+	var cat: String = b.cat
+	var c: Color = Buildings.CATS[cat].color
+	var l := Geo.label(b.name if b.sub else b.name.to_upper(), Color.WHITE.lerp(c, 0.35), 34 if b.sub else 44, 10)
+	l.position = Vector3(b.x, b.y0 + 0.3 + float(b.top) + 2.5, b.z)
+	l.pixel_size = 0.00042 if b.sub else 0.00052
+	if b.sub:
+		l.visibility_range_end = 95.0 if mobile else 140.0
+		l.visibility_range_end_margin = 10.0
+	var sub := Geo.label(Buildings.CATS[cat].name if not b.sub else (b.kind.split(" · ")[-1] if not b.ind else "Outside source"), c, 24, 8)
+	sub.pixel_size = l.pixel_size
+	sub.offset = Vector2(0, -44)
+	sub.visibility_range_end = l.visibility_range_end
+	l.add_child(sub)
+	add_child(l)
+	labels[b.key] = l
+
+func _info_disc(b: Dictionary) -> void:
+	var q := PlaneMesh.new(); q.size = Vector2(b.pad[0], b.pad[1])
+	var m := StandardMaterial3D.new(); m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	var c: Color = Buildings.CATS[b.cat].color; m.albedo_color = Color(c.r, c.g, c.b, 0.55)
+	var mi := Geo.add(self, q, m, Vector3(b.x, b.y0 + 0.12, b.z), Vector3.ZERO, false)
+	mi.visible = false
+	info_discs.append(mi)
+
+func _set_links(on: bool) -> void:
+	links.visible = on
+	links.apply(_focus_set())
+
+func _set_info(on: bool) -> void:
+	info_on = on
+	RenderingServer.global_shader_parameter_set("info_mode", 1.0 if on else 0.0)
+	for d in info_discs: d.visible = on
+	for k in labels:
+		var b: Dictionary = idx[k]
+		if b.sub:
+			labels[k].visibility_range_end = 0.0 if on else (95.0 if mobile else 140.0)
+			labels[k].get_child(0).visibility_range_end = labels[k].visibility_range_end
+	ui.toast("Info view: each building is coloured by what it is (see the list at the bottom left)." if on else "Info view off.", 4.0)
+
+func _focus_set() -> Dictionary:
+	var s := {}
+	if focus_key != "":
+		s[focus_key] = true
+		for b in data.buildings:
+			if b.parent == focus_key and b.sec: s[b.key] = true
+	if focus_cat != "":
+		for b in data.buildings:
+			if b.cat == focus_cat: s[b.key] = true
+	return s
+
+func _apply_focus() -> void:
+	var fs := _focus_set()
+	links.focus = focus_key if focus_key != "" else focus_cat
+	links.apply(fs)
+	var lit := fs.duplicate()
+	if focus_key != "":
+		for rec in links.list:
+			if fs.has(rec.a) or fs.has(rec.b): lit[rec.a] = true; lit[rec.b] = true
+	var on := focus_key != "" or focus_cat != ""
+	RenderingServer.global_shader_parameter_set("focus_on", 1.0 if on else 0.0)
+	for b in data.buildings:
+		for m in b.mats: m.set_shader_parameter("focused", 1.0 if lit.has(b.key) else 0.0)
+		labels[b.key].modulate.a = 1.0 if (not on or lit.has(b.key)) else 0.25
+	for m in bld.filler_mats: m.set_shader_parameter("focused", 0.0)
+
+func _focus_category(cat: String) -> void:
+	focus_cat = cat; focus_key = ""
+	_apply_focus()
+	if cat != "": ui.toast("Showing: " + Buildings.CATS[cat].name + ". " + Buildings.CATS[cat].desc, 5.0)
+
+# ---------- picking ----------
+func _ray_pick(pos: Vector2) -> String:
+	var from := rig.cam.project_ray_origin(pos); var dir := rig.cam.project_ray_normal(pos)
+	var best := ""; var bd := INF
+	for b in data.buildings:
+		var w: float = b.pad[0] * 0.8; var d: float = b.pad[1] * 0.8
+		if b.key == "aeroporto": w = 50; d = 84
+		var box := AABB(Vector3(b.x - w / 2, b.y0, b.z - d / 2), Vector3(w, float(b.top) + 1.0, d))
+		var hit = box.intersects_ray(from, dir)
+		if hit != null:
+			var dd: float = from.distance_to(hit)
+			if dd < bd: bd = dd; best = b.key
+	return best
+
+func _unhandled_input(e: InputEvent) -> void:
+	if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
+		if e.pressed: press_pos = e.position
+		elif press_pos.distance_to(e.position) < 6:
+			var k := _ray_pick(e.position)
+			if k != "": open(k)
+	elif e is InputEventScreenTouch and not e.pressed and e.index == 0:
+		pass
+	elif e is InputEventMouseMotion:
+		hover_t = 0.0
+		_last_mouse = e.position
+
+var _last_mouse := Vector2(-1, -1)
+
+func open(key: String) -> void:
+	if not idx.has(key): return
+	var b: Dictionary = idx[key]
+	focus_key = key; focus_cat = ""
+	_apply_focus()
+	rig.fly_to(Vector3(b.x, 0, b.z), clampf(float(b.top) * 3.2 + 30.0, 45.0, 160.0))
+	ui.open(key, _agents_for(key), links.connected(key))
+
+func on_close() -> void:
+	focus_key = ""
+	_apply_focus()
+
+func minimap_click(f: Vector2) -> void:
+	var X0 := float(data.xMin) - 10.0; var X1 := float(data.HALF) + 90.0; var H := float(data.HALF)
+	rig.fly_to(Vector3(X0 + f.x * (X1 - X0), 0, -H + f.y * 2 * H), rig.dist)
+
+# ---------- agents (from the city feed) ----------
+var agent_rows: Array = []
+
+func _agents_for(key: String) -> Array:
+	var out: Array = []
+	for r in agent_rows:
+		if r.building == key and (r.state == "working" or r.state == "queued"): out.append(r)
+	return out
+
+func _main_of(key: String) -> String:
+	if not idx.has(key): return ""
+	var p: String = idx[key].parent
+	return p if p != "" else key
+
+func fire_targets() -> Array:
+	var out: Array = []
+	for id in traffic.fleet:
+		var v: Dictionary = traffic.fleet[id]
+		if v.kind == "fire" and v.state == "out" and idx.has(v.to): out.append(idx[v.to].name)
+	return out
+
+func _on_agents(rows: Array) -> void:
+	agent_rows = rows
+	var work := 0; var wait := 0
+	var want := {}
+	for r in rows:
+		var st := str(r.state)
+		if st == "working": work += 1
+		if st == "queued": wait += 1
+		var key := str(r.building)
+		if st == "working" and idx.has(key):
+			var target := _main_of(key)
+			if str(r.kind) == "bug" or key == "fire":
+				want["fire|" + str(r.task_id)] = ["fire", "fire", target]
+			elif target != "fabrica":
+				want["van|" + str(r.task_id)] = ["agent", "fabrica", target]
+		var prev = known_states.get(r.task_id, "")
+		if prev == "working" and st == "done" and idx.has(key):
+			ui.toast(("Bug fixed in %s: the fire truck is heading back." if str(r.kind) == "bug" else "Claude finished working on %s.") % idx[_main_of(key)].name, 7.0)
+		known_states[r.task_id] = st
+	for id in traffic.fleet.keys():
+		if not want.has(id): traffic.recall(id)
+	for id in want:
+		var w: Array = want[id]
+		if not traffic.fleet.has(id) or traffic.fleet[id].state != "out":
+			if traffic.dispatch(id, w[0], w[1], w[2]) and w[0] == "fire":
+				ui.toast("Claude is fixing a bug in %s: a fire truck is on its way." % idx[w[2]].name, 7.0)
+	smoke.emitting = work + wait > 0
+	ui.set_status("%d working · %d queued · %d buildings · city feed online" % [work, wait, data.buildings.size()])
+	if ui.cur != "": ui.open(ui.cur, _agents_for(ui.cur), links.connected(ui.cur))
+
+# ---------- sending a request to Claude (no API: Claude opens with the request ready) ----------
+func _send(key: String, text: String, special: String, extra: String, consent: bool) -> void:
+	var b: Dictionary = idx[key]
+	var target: Dictionary = idx.get(extra, {}) if extra != "" else {}
+	var task := ""
+	var kind := "request"
+	if special == "docs":
+		var P: Dictionary = idx.get(b.parent, b)
+		task = "Create or update %s's documentation, and nothing else. Read the code and the latest changes first, then bring up to date: README.md, the user guide and docs/ pages, the technical notes, CHANGELOG.md and screenshots that no longer match. Do not change the app's code and do not publish a release. Commit and push the documentation (for an app in a friend's repository, open a pull request instead)." % P.name
+		kind = "docs"
+	elif special.begins_with("promo"):
+		var upd := special == "promo_update"
+		task = ("Update %s's promo video so it matches the app's latest version" if upd else "Make a new promo video for %s") % target.name
+		task += ", like Riftgate's: 30–45 seconds showing the real app (latest release, real screens of its main sections), smooth transitions, its logo, name and tagline, nothing you are not allowed to use. Save docs/promo/promo.mp4 (1280×720), docs/promo/promo-640.mp4 and docs/promo/poster.jpg in the app's repository, link it from the README, check it plays, then push."
+		kind = "promo"
+	else:
+		task = text
+		if bug_re.search(text) != null: kind = "bug"
+	var task_id := "ag-%s-%d" % [String.num_int64(int(Time.get_unix_time_from_system() * 1000), 36), randi() % 1000]
+	var ho: bool = b.handsOff or (b.parent != "" and idx[b.parent].handsOff) or (not target.is_empty() and target.handsOff)
+	var p := "You are an agent working on Alfredo Ferreira's projects (he lives in Lisbon; GitHub user Raidex81). He sent this from the \"%s\" building in Agentropolis (%s).\n\n%s" % [b.full, b.kind, b.ctx]
+	if not target.is_empty(): p += "\n\n" + str(target.ctx)
+	if ho:
+		p += "\n\nCONSENT: Alfredo ticked \"I consent\" for the changes in this request only. Do nothing beyond what it asks." if consent else "\n\nNO CONSENT: Alfredo did not consent to changes. Change nothing at all; only read, then describe exactly what you would do and ask him."
+	p += "\n\nHis request, in his own words:\n\"\"\"\n%s\n\"\"\"\n\nDo the work yourself, end to end, the way he prefers: he wants to do nothing himself, so run the GitHub and Supabase steps yourself.\n\n%s\n" % [task, data.rules]
+	p += "\nCity feed (so Agentropolis shows you at work): with the Supabase connector, on project hblndwtdksnxlzlhiqir run\ninsert into public.city_agent_events(task_id,building,kind,state) values ('%s','%s','%s','working') on conflict (task_id) do update set state=excluded.state, updated_at=now();\nwhen you start, and the same with state 'done' (or 'failed') when you finish." % [task_id, key, kind]
+	p += "\n\nFinish with a short summary in Portuguese (Portugal), bullet points: what you did, what is live now, and anything only he can do (with exact steps)."
+	DisplayServer.clipboard_set(p)
+	OS.shell_open("https://claude.ai/new?q=" + p.uri_encode())
+	ui.toast("Claude is opening with your request ready (also copied). Send it there, and the agent will show up here when it starts.", 8.0)
+
+# ---------- smoke, zeppelin, planes, minimap ----------
+func _smoke() -> void:
+	smoke = GPUParticles3D.new()
+	var pm := ParticleProcessMaterial.new()
+	pm.direction = Vector3(0.25, 1, 0); pm.spread = 12; pm.initial_velocity_min = 1.6; pm.initial_velocity_max = 2.4
+	pm.gravity = Vector3(0.5, 0.15, 0); pm.scale_min = 1.2; pm.scale_max = 2.0
+	var curve := Curve.new(); curve.add_point(Vector2(0, 0.4)); curve.add_point(Vector2(1, 3.2))
+	var ct := CurveTexture.new(); ct.curve = curve; pm.scale_curve = ct
+	var grad := Gradient.new(); grad.set_color(0, Color(0.75, 0.76, 0.78, 0.0)); grad.add_point(0.12, Color(0.72, 0.73, 0.75, 0.75)); grad.set_color(grad.get_point_count() - 1, Color(0.6, 0.62, 0.66, 0.0))
+	var gt := GradientTexture1D.new(); gt.gradient = grad; pm.color_ramp = gt
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE; pm.emission_sphere_radius = 0.5
+	smoke.process_material = pm
+	var q := QuadMesh.new(); q.size = Vector2(1.6, 1.6)
+	var m := StandardMaterial3D.new(); m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	m.vertex_color_use_as_albedo = true; m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var img := Image.create(64, 64, false, Image.FORMAT_RGBA8)
+	for y in range(64):
+		for x in range(64):
+			var d := Vector2(x - 31.5, y - 31.5).length() / 31.5
+			img.set_pixel(x, y, Color(1, 1, 1, clampf(1.0 - d, 0, 1) ** 1.6))
+	m.albedo_texture = ImageTexture.create_from_image(img)
+	q.material = m
+	smoke.draw_pass_1 = q
+	smoke.amount = 60 if mobile else 120
+	smoke.lifetime = 7.0
+	smoke.emitting = false
+	smoke.position = bld.chimneys[0] if bld.chimneys.size() > 0 else Vector3(48, 13, 92)
+	add_child(smoke)
+
+const SLIDES := [["riftgate", "Riftgate", "All your worlds. One gateway.", "Windows · Mac · Web · Android", Color("#7b54d6")],
+	["yliop", "Yliop", "Your life in one place", "Windows · Web · Android", Color("#2f6ff0")],
+	["urgencias", "Urgências Agora", "As urgências do SNS, antes de sair de casa", "Windows · Mac", Color("#1f9e8a")],
+	["dune", "Dune Companion", "Builds, weapons and dungeons for Dune: Awakening", "Windows · Mac", Color("#d88a3a")],
+	["", "Free apps by Raidex81", "Find them all in Riftgate › Applications", "Agentropolis · your city of apps", Color("#3a3f4a")]]
+
+func _zeppelin() -> void:
+	zep_vp = SubViewport.new(); zep_vp.size = Vector2i(1024, 320); zep_vp.render_target_update_mode = SubViewport.UPDATE_ONCE; zep_vp.transparent_bg = false
+	add_child(zep_vp)
+	var bg := ColorRect.new(); bg.name = "bg"; bg.size = Vector2(1024, 320); zep_vp.add_child(bg)
+	var logo := TextureRect.new(); logo.name = "logo"; logo.position = Vector2(40, 50); logo.size = Vector2(220, 220); logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED; zep_vp.add_child(logo)
+	for n in [["name", 78, 60], ["tag", 36, 160], ["plat", 30, 222]]:
+		var l := Label.new(); l.name = n[0]; l.position = Vector2(300, n[2]); l.size = Vector2(690, 90); l.add_theme_font_size_override("font_size", n[1]); l.clip_text = true
+		zep_vp.add_child(l)
+	zep = Node3D.new(); add_child(zep)
+	var hull := Geo.sphere(5.2, 40)
+	var hm := Geo.add(zep, hull, Geo.mat(0xc4c9d1, 0.25, 0.5), Vector3.ZERO); hm.scale = Vector3(1, 1, 3.0)
+	for k in range(4):
+		var a := k * PI / 2
+		Geo.add(zep, Geo.box(0.2, 4.2, 5), Geo.mat(0xa8aeb8, 0.3, 0.5), Vector3(cos(a) * 3.8, sin(a) * 3.8, -13), Vector3(0, 0, a))
+	Geo.add(zep, Geo.box(2.2, 1.6, 6), Geo.mat(0x2a2e35, 0.5, 0.3), Vector3(0, -5.6, 1))
+	Geo.add(zep, Geo.box(2.24, 0.6, 5.4), Geo.mat(0x0c0f13, 0, 0.3, 1.0, 0xffd9a0), Vector3(0, -5.5, 1), Vector3.ZERO, false)
+	var sm := StandardMaterial3D.new(); sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; sm.albedo_texture = zep_vp.get_texture()
+	for sd in [-1, 1]:
+		var q := QuadMesh.new(); q.size = Vector2(17, 5.3)
+		Geo.add(zep, q, sm, Vector3(sd * 5.35, 0.3, 1), Vector3(0, sd * PI / 2, 0), false)
+		Geo.add(zep, Geo.box(0.2, 5.9, 17.6), Geo.mat(0x22262d, 0.6, 0.3), Vector3(sd * 5.2, 0.3, 1))
+	bld.blinkers.append(Geo.add(zep, Geo.sphere(0.25, 8), Geo.mat(0xff2a2a, 0, 0.5, 5.0), Vector3(-5.3, 0, -13), Vector3.ZERO, false))
+	bld.blinkers.append(Geo.add(zep, Geo.sphere(0.25, 8), Geo.mat(0x2aff6a, 0, 0.5, 5.0), Vector3(5.3, 0, -13), Vector3.ZERO, false))
+
+func _slide(i: int) -> void:
+	var s: Array = SLIDES[i]
+	zep_vp.get_node("bg").color = s[4].darkened(0.35)
+	var logo: TextureRect = zep_vp.get_node("logo")
+	var path := "res://media/%s.png" % s[0]
+	logo.texture = load(path) if s[0] != "" and ResourceLoader.exists(path) else null
+	var x := 300.0 if logo.texture else 48.0
+	for n in [["name", s[1]], ["tag", s[2]], ["plat", s[3]]]:
+		var l: Label = zep_vp.get_node(n[0]); l.text = n[1]; l.position.x = x
+	(zep_vp.get_node("plat") as Label).add_theme_color_override("font_color", Color("#ffd38a"))
+	zep_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+
+func _minimap() -> void:
+	mini_vp = SubViewport.new(); mini_vp.size = Vector2i(460, 300); mini_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+	add_child(mini_vp)
+	mini_cam = Camera3D.new(); mini_cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+	var X0 := float(data.xMin) - 10.0; var X1 := float(data.HALF) + 90.0; var H := float(data.HALF)
+	mini_cam.size = H * 2
+	mini_cam.keep_aspect = Camera3D.KEEP_HEIGHT
+	mini_cam.position = Vector3((X0 + X1) / 2, 400, 0); mini_cam.rotation_degrees = Vector3(-90, 0, 0)
+	mini_cam.far = 900
+	mini_vp.add_child(mini_cam)
+	mini_vp.size = Vector2i(int(300.0 * (X1 - X0) / (2 * H)), 300)
+
+func take_off(repo: String, tag: String) -> void:
+	var a: Dictionary = data.apps.get(repo, {})
+	if a.is_empty() or not idx.has("aeroporto"): return
+	var ap: Dictionary = idx.aeroporto
+	var p := bld._plane(self, Vector3(ap.x + 15, 0.3, ap.z + 36), Geo.col(a.color), 1.0)
+	p.rotation.y = PI
+	var l := Geo.label("%s %s" % [a.name, tag.trim_prefix("v")], Color("#ffe8b0"), 44, 12); l.position = Vector3(0, 6, 0); p.add_child(l)
+	flights.append({"p": p, "t": 0.0, "h": 0.0})
+	ui.toast("%s %s is out: its plane is taking off from the airport." % [a.name, tag], 7.0)
+
+func _step_flights(dt: float) -> void:
+	for f in flights.duplicate():
+		f.t += dt
+		var p: Node3D = f.p
+		if f.t < 5.0:
+			p.position.z = idx.aeroporto.z + 36 - 1.8 * f.t * f.t
+		else:
+			var k: float = f.t - 5.0
+			f.h += dt * minf(0.3, k * 0.12)
+			var sp := 13.0 + 2 * k
+			p.position.x -= sin(f.h) * sp * dt; p.position.z -= cos(f.h) * sp * dt
+			p.position.y = 0.3 + 0.35 * k * k / (1 + k * 0.08)
+			p.rotation = Vector3(-minf(0.3, k * 0.2), PI + f.h, minf(0.5, k * 0.15))
+		if f.t > 24.0:
+			p.queue_free(); flights.erase(f)
+
+# ---------- test screenshots: run with  -- --shot=/path.png [--view=tx,tz,yaw,pitch,dist] [--info] [--open=key] ----------
+var _shot := ""
+var _shot_frames := 0
+func _shots(dt: float) -> void:
+	if _shot == "":
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--shot="): _shot = a.substr(7); _shot_frames = 0
+			if a.begins_with("--view="):
+				var v := a.substr(7).split(",")
+				rig.target = Vector3(float(v[0]), 0, float(v[1])); rig.yaw = float(v[2]); rig.pitch = float(v[3]); rig.dist = float(v[4])
+				rig._t = rig.target; rig._yaw = rig.yaw; rig._pitch = rig.pitch; rig._dist = rig.dist
+			if a == "--info": ui.info_btn.button_pressed = true
+			if a.begins_with("--open="): open(a.substr(7))
+			if a == "--busy": _on_agents([{"task_id": "t1", "building": "riftgate-deals", "kind": "bug", "state": "working", "updated_at": "2026-12-11T13:00"}, {"task_id": "t2", "building": "yliop", "kind": "request", "state": "working", "updated_at": "2026-12-11T13:00"}])
+		if _shot == "": _shot = "-"
+	if _shot != "-":
+		_shot_frames += 1
+		if _shot_frames == 40:
+			get_viewport().get_texture().get_image().save_png(_shot)
+			print("shot saved ", _shot, "  fps=", Engine.get_frames_per_second(), "  draw calls=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME), "  objects=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME), "  prims=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME))
+			get_tree().quit()
+
+# ---------- every frame ----------
+func _process(dt: float) -> void:
+	t += dt
+	_shots(dt)
+	traffic.step(dt)
+	links.step(dt)
+	_step_flights(dt)
+	for s in bld.spinners: s.rotate_y(dt * 0.8)
+	for c in bld.cranes: c.rotation.y = sin(t * 0.25 + c.position.x) * 1.2
+	blink_t += dt
+	if blink_t > 0.7:
+		blink_t = 0.0
+		for b in bld.blinkers: b.visible = not b.visible
+	# zeppelin
+	var R := maxf(90.0, float(data.R) * 0.8)
+	zep_a += dt * 0.04
+	var zx := cos(zep_a) * R; var zz := sin(zep_a) * R * 0.8
+	zep.position = Vector3(zx, 66 + sin(t * 0.4) * 1.2, zz)
+	zep.rotation.y = atan2(-sin(zep_a) * R, cos(zep_a) * R * 0.8)
+	var si := int(t / 6.0) % SLIDES.size()
+	if si != zep_slide: zep_slide = si; _slide(si)
+	# minimap twice a second
+	mini_t -= dt
+	if mini_t <= 0:
+		mini_t = 0.5; mini_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+	# hover card
+	hover_t += dt
+	if hover_t > 0.08 and hover_t < 0.2 and _last_mouse.x >= 0 and not mobile:
+		hover_t = 1.0
+		ui.hover(_ray_pick(_last_mouse), _last_mouse)
