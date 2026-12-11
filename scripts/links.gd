@@ -29,7 +29,8 @@ func _end(e: String, idx: Dictionary) -> Vector3:
 	if b.is_empty(): return Vector3.ZERO
 	var y := clampf(float(b.get("top", 10.0)) * 0.55, 5.0, 20.0)
 	var z: float = b.z + (10.0 if parts.size() > 1 and parts[1] == "a" else (-10.0 if parts.size() > 1 and parts[1] == "b" else 0.0))
-	return Vector3(b.x - (14.0 if b.key == "aeroporto" else 0.0), y + b.y0, z)
+	if b.key == "aeroporto": return Vector3(b.x - 22.0, y + b.y0, z - 40.0)
+	return Vector3(b.x, y + b.y0, z)
 
 func build(data: Dictionary, idx: Dictionary) -> void:
 	var G := Node3D.new(); G.name = "Links"; root.add_child(G); node = G

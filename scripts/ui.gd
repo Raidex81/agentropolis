@@ -100,6 +100,9 @@ func setup(m: Node, d: Dictionary, index: Dictionary) -> void:
 	update_btn = _btn("Update"); update_btn.visible = false; hb.add_child(update_btn)
 	update_btn.add_theme_color_override("font_color", Color(0.55, 0.95, 0.6))
 	update_btn.pressed.connect(func(): _restart_into_update())
+	var gear := _btn("Settings"); hb.add_child(gear)
+	gear.tooltip_text = "Graphics quality, fog, frame rate"
+	gear.pressed.connect(func(): open_settings())
 	var help := _btn("?"); hb.add_child(help)
 	help.pressed.connect(func(): toast("Drag or W A S D to move · wheel to zoom · right/middle drag or arrows to turn · click a building to open it · Info view colours every building by what it is · Ctrl+F finds a building", 9.0))
 	results = ItemList.new(); results.visible = false; results.position = Vector2(14, 92 * scale_ui); results.custom_minimum_size = Vector2(420 * scale_ui, 0)
@@ -179,6 +182,7 @@ func _layout() -> void:
 	toast_label.position = Vector2((vp.x - toast_label.custom_minimum_size.x) / 2, 100 * scale_ui)
 
 func _process(dt: float) -> void:
+	_step_fps(dt)
 	if toast_t > 0:
 		toast_t -= dt
 		if toast_t <= 0: toast_label.visible = false
@@ -211,6 +215,20 @@ func toast(t: String, secs := 6.0) -> void:
 	toast_label.text = t; toast_label.visible = true; toast_t = secs; _layout()
 
 func set_status(t: String) -> void: status.text = t
+
+var fps_lbl: Label
+var _fps_t := 0.0
+func _step_fps(dt: float) -> void:
+	if fps_lbl == null:
+		fps_lbl = _lbl("", 14, Color(0.6, 1, 0.65), true, false); add_child(fps_lbl)
+		fps_lbl.visible = Settings.show_fps()
+	if not fps_lbl.visible: return
+	_fps_t -= dt
+	if _fps_t <= 0:
+		_fps_t = 0.5
+		fps_lbl.text = "%d fps" % Engine.get_frames_per_second()
+		var vp := get_viewport().get_visible_rect().size
+		fps_lbl.position = Vector2(vp.x - 90, vp.y - 34)
 
 # ---------- search ----------
 var _found: Array = []
@@ -538,6 +556,39 @@ func _file_dialog(save: bool, title: String, file: String, cb: Callable) -> void
 		cb.call(path); fd.queue_free())
 	fd.canceled.connect(func(): fd.queue_free())
 	fd.popup_centered_ratio(0.7)
+
+## Settings: graphics quality, fog and the frame counter. Saved on this device only.
+func open_settings() -> void:
+	cur = "__settings"; cur_b = {}
+	if wide:
+		wide = false; _layout()
+	for ch in d_body.get_children(): ch.queue_free()
+	_head("This device", "Settings")
+	d_body.add_child(_lbl("Graphics quality", 18, INK, true))
+	d_body.add_child(_lbl("Lower it if the city feels slow; raise it for sharper shadows, reflections and smoother edges.", 14, MUTE))
+	var row := HBoxContainer.new(); d_body.add_child(row)
+	var grp := ButtonGroup.new()
+	var notes := ["Low: no shadows' soft edges, no ambient shading or reflections, the picture drawn at 75 % and sharpened, fewer cars and people, a quieter airport.",
+		"Medium: soft shadows and ambient shading, no reflections.",
+		"High: everything on (the usual look).",
+		"Ultra: sharper and longer shadows, 4× anti-aliasing with TAA, more traffic. For strong graphics cards."]
+	var note := _lbl(notes[Settings.level()], 13, MUTE)
+	for i in range(4):
+		var b := _btn(Settings.LEVELS[i]); b.toggle_mode = true; b.button_group = grp; b.button_pressed = i == Settings.level()
+		row.add_child(b)
+		b.pressed.connect(func():
+			var before := Settings.level()
+			Settings.set_value("graphics", i); main.apply_graphics(); note.text = notes[i]
+			if (i == 0) != (before == 0) or Settings.traffic_counts(main.mobile) != Settings.traffic_counts(main.mobile): toast("Saved. The number of cars and the airport's bustle change the next time you open Agentropolis.", 6.0))
+	d_body.add_child(note)
+	d_body.add_child(_lbl("Fog", 18, INK, true))
+	var fog := _check(); fog.text = "Fog in the distance"; fog.button_pressed = Settings.fog(); d_body.add_child(fog)
+	d_body.add_child(_lbl("Far-away buildings fade into the sky, which gives a sense of depth and hides where the map ends. Off: everything stays crisp, however far.", 13, MUTE))
+	fog.toggled.connect(func(on): Settings.set_value("fog", on); main.apply_graphics())
+	var fps := _check(); fps.text = "Show frames per second"; fps.button_pressed = Settings.show_fps(); d_body.add_child(fps)
+	fps.toggled.connect(func(on): Settings.set_value("fps", on); fps_lbl.visible = on)
+	d_body.add_child(_lbl("Saved on this device only; your friends keep their own settings.", 13, MUTE))
+	drawer.visible = true; tip.visible = false
 
 func open_city() -> void:
 	var sh: SharedMap = main.shared

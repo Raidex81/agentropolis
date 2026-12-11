@@ -186,6 +186,7 @@ func _process(dt: float) -> void:
 	for tr in traffics.values(): tr.step(dt)
 	var now := fmod(Time.get_unix_time_from_system(), 86400.0)
 	for a in anims_of.values(): CityModel.step(a, now)
+	if _more: draw()
 	if mock != "": return
 	poll_t -= dt
 	if poll_t <= 0:
@@ -200,8 +201,10 @@ func _headers(json := false) -> PackedStringArray:
 
 func _fetch_json(path: String, cb: Callable) -> void:
 	var h := HTTPRequest.new(); h.timeout = 25; add_child(h)
+	var t0 := Time.get_ticks_msec()
 	h.request_completed.connect(func(res, code, _hd, body):
 		h.queue_free()
+		Trace.mark("map: %s — %d KB in %d ms (result %d, HTTP %d)" % [path.get_slice("?", 0), body.size() / 1024, Time.get_ticks_msec() - t0, res, code])
 		cb.call(JSON.parse_string(body.get_string_from_utf8()) if res == HTTPRequest.RESULT_SUCCESS and code == 200 else null))
 	h.request(BASE + path, _headers())
 
@@ -312,15 +315,22 @@ func _apply(cs: Array, bs: Array, ls: Array) -> void:
 func _city_sig(c: Dictionary) -> String:
 	return "%s|%s|%s" % [c.updated_at, JSON.stringify(c.shared), JSON.stringify(city_links.get(c.id, []))]
 
+var _more := false
 func draw() -> void:
 	var changed := false
 	for id in nodes.keys():
 		if not cities.has(id) or drawn_sig.get(id, "") != _city_sig(cities[id]):
 			_undraw(id); changed = true
+	# one city per frame, so the window never freezes while friends' cities are built
 	for id in cities:
 		var c: Dictionary = cities[id]
 		if c.slot == 0 or nodes.has(id): continue
-		_draw_city(c); drawn_sig[id] = _city_sig(c); changed = true
+		var t0 := Time.get_ticks_msec()
+		_draw_city(c); drawn_sig[id] = _city_sig(c)
+		Trace.mark("%s's city drawn in %d ms" % [str(c.owner_name), Time.get_ticks_msec() - t0])
+		_more = true
+		return
+	if _more: _more = false; changed = true
 	if changed or frontier == null:
 		_find_moved()
 		_draw_frontiers()
@@ -621,8 +631,9 @@ func _cap_nodes(side: String) -> Array:
 func _cap_path_free(a: Vector2, b: Vector2) -> bool:
 	for bb in main.data.buildings:
 		if bb.has("city_slot"): continue
-		var w: float = 50.0 if bb.key == "aeroporto" else float(bb.pad[0]); var d: float = 84.0 if bb.key == "aeroporto" else float(bb.pad[1])
-		if _seg_hits(a, b, Rect2(bb.x - w / 2 - 3, bb.z - d / 2 - 3, w + 6, d + 6)): return false
+		var r := Rect2(bb.x - float(bb.pad[0]) / 2, bb.z - float(bb.pad[1]) / 2, float(bb.pad[0]), float(bb.pad[1]))
+		if bb.key == "aeroporto": r = Rect2(Vector2(bb.x, bb.z) + Airport.AREA.position, Airport.AREA.size)
+		if _seg_hits(a, b, r.grow(3)): return false
 	return true
 
 func _draw_frontiers() -> void:

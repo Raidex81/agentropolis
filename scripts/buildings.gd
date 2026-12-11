@@ -529,24 +529,12 @@ func _crane(g: Node3D, p: Vector3, h: float, jib: float) -> void:
 	Geo.add(arm, Geo.cyl(0.02, 0.02, h * 0.6, 4), Geo.mat(0x222222), Vector3(jib * 0.6, -h * 0.3, 0))
 	cranes.append(arm)
 
-func _airport(g: Node3D, b: Dictionary) -> float:
-	var apron := SurfaceTool.new(); apron.begin(Mesh.PRIMITIVE_TRIANGLES)
-	Geo.quad_at(apron, Vector2(0, 0), 50, 84, 0.02, PI / 2)
-	Geo.add(g, Geo.commit(apron), Geo.ground(3), Vector3.ZERO, Vector3.ZERO, false)
-	var rw := SurfaceTool.new(); rw.begin(Mesh.PRIMITIVE_TRIANGLES)
-	Geo.quad_at(rw, Vector2(15, 0), 80, 9, 0.04, PI / 2)
-	Geo.add(g, Geo.commit(rw), Geo.ground(1), Vector3.ZERO, Vector3.ZERO, false)
-	for i in range(14):
-		Geo.add(g, Geo.box(0.3, 0.02, 3), Geo.mat(0xf2f2f2, 0, 0.5, 0.4), Vector3(15, 0.06, -38 + i * 5.8), Vector3.ZERO, false)
-	tower(g, 8, 6, 40, Color("#cfd8e8"), 0.85, Vector3(-15, 0, 0), {"style": 1}, Color("#ff6b8a"))
-	Geo.add(g, Geo.cyl(1.2, 1.6, 16, 18), Geo.mat(0xdfe5ef, 0.2, 0.5), Vector3(-6, 8, -30))
-	Geo.add(g, Geo.cyl(2.6, 2.2, 2.4, 18), Geo.mat(0x1a2a3a, 0.9, 0.08, 0.4, 0x6fb8ff), Vector3(-6, 17.2, -30))
-	var radar := Geo.add(g, Geo.box(3, 0.6, 0.3), Geo.mat(0xcfd3d8, 0.8, 0.3), Vector3(-6, 19.2, -30))
-	spinners.append(radar)
-	var hg := CylinderMesh.new(); hg.top_radius = 7; hg.bottom_radius = 7; hg.height = 13; hg.radial_segments = 28
-	Geo.add(g, hg, Geo.mat(0x9aa6ba, 0.6, 0.4), Vector3(-12, 0, -31), Vector3(0, 0, PI / 2))
-	for z in [-13.0, 0.0, 13.0]:
-		_plane(g, Vector3(-4, 0, z), Color("#e8eef8"), 1.3)
+var airport: Airport
+func _airport(g: Node3D, _b: Dictionary) -> float:
+	# the big airport is built a moment later, when the city's traffic (cars and people) exists
+	airport = Airport.new(self, root, Settings.level() <= 0)
+	airport.name = "Airport"; g.add_child(airport)
+	airport.call_deferred("build")
 	return 22.0
 
 ## The airliner: a one-piece fuselage (rounded nose, tail cone that sweeps up), swept wings with

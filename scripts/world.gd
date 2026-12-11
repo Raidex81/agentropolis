@@ -36,6 +36,9 @@ func build() -> void:
 	for b in data.buildings:
 		if b.key != "aeroporto":
 			mark(b.x, b.z, b.pad[0], b.pad[1])
+		else:
+			var ar: Rect2 = Airport.AREA
+			mark(b.x + ar.get_center().x, b.z + ar.get_center().y, ar.size.x, ar.size.y)
 	_pads()
 	_fill_city()
 	_industry()

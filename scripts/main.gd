@@ -37,6 +37,7 @@ var known_states := {}
 var t := 0.0
 
 func _ready() -> void:
+	Trace.mark("main scene starts")
 	# shader settings added after 1.0.0 must also exist when an older installed app loads a newer update pack
 	for g in ["info_mode", "focus_on", "night"]:
 		if not ProjectSettings.has_setting("shader_globals/" + g):
@@ -51,15 +52,19 @@ func _ready() -> void:
 	bld = Buildings.new(self)
 	world = World.new(self, data, bld)
 	world.build()
+	Trace.mark("ground, streets and filler buildings")
 	for b in data.buildings:
 		var r := bld.build(b)
 		b.top = r.top; b["node"] = r.node; b["mats"] = r.mats; b["cat"] = r.cat
 		_label(b)
 		_info_disc(b)
+	Trace.mark("the capital's buildings")
 	links = Links.new(self)
 	links.build(data, idx)
 	traffic = Traffic.new(self, data, world)
-	traffic.build(40 if mobile else 90, 100 if mobile else 240)
+	var tc := Settings.traffic_counts(mobile)
+	traffic.build(tc.x, tc.y)
+	apply_graphics()
 	rig = CameraRig.new()
 	add_child(rig)
 	var X0 := float(data.xMin) - 10.0; var H := float(data.HALF)
@@ -83,6 +88,7 @@ func _ready() -> void:
 	feed.released.connect(func(repo, tag): take_off(repo, tag))
 	feed.update_ready.connect(func(v): ui.show_update(v))
 	shared = SharedMap.new(self); shared.ui = ui; add_child(shared)
+	Trace.mark("ready (first picture next)")
 	ui.set_status("%d buildings · %d connections · connecting to the city feed…" % [data.buildings.size(), links.list.size()])
 	ui.toast("Welcome to Agentropolis. Click a building to see what it is, or press Info view to colour the city by what each building does.", 8.0)
 
@@ -104,10 +110,9 @@ func _environment() -> void:
 	env.adjustment_enabled = true
 	env.adjustment_saturation = 1.12
 	env.adjustment_contrast = 1.06
-	if not mobile:
-		env.ssao_enabled = true; env.ssao_radius = 1.4; env.ssao_intensity = 1.4; env.ssao_power = 1.6
-		env.ssil_enabled = true; env.ssil_radius = 6.0
-		env.ssr_enabled = true; env.ssr_max_steps = 48
+	env.ssao_radius = 1.4; env.ssao_intensity = 1.4; env.ssao_power = 1.6
+	env.ssil_radius = 6.0
+	env.ssr_max_steps = 48
 	var we := WorldEnvironment.new(); we.environment = env; add_child(we)
 	sun = DirectionalLight3D.new()
 	sun.shadow_enabled = true
@@ -119,6 +124,30 @@ func _environment() -> void:
 	add_child(sun)
 	fill = DirectionalLight3D.new(); add_child(fill)
 	set_night(false)
+	apply_graphics()
+
+## Graphics quality (Low … Ultra) and fog, from the Settings panel; they apply at once.
+func apply_graphics() -> void:
+	var l := Settings.level()
+	var vp := get_viewport()
+	_fog()
+	env.glow_enabled = l >= 1
+	if not mobile:
+		env.ssao_enabled = l >= 1; env.ssil_enabled = l >= 2; env.ssr_enabled = l >= 2
+		RenderingServer.environment_set_ssao_quality(RenderingServer.ENV_SSAO_QUALITY_MEDIUM if l <= 2 else RenderingServer.ENV_SSAO_QUALITY_HIGH, true, 0.5, 2, 50, 300)
+	sun.shadow_enabled = true
+	sun.directional_shadow_max_distance = ([180.0, 260.0, 260.0, 340.0] if mobile else [220.0, 340.0, 450.0, 600.0])[l]
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if l <= 1 else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	RenderingServer.directional_shadow_atlas_set_size(([1024, 2048, 2048, 4096] if mobile else [2048, 4096, 4096, 8192])[l], l >= 2)
+	RenderingServer.directional_soft_shadow_filter_set_quality([RenderingServer.SHADOW_QUALITY_HARD, RenderingServer.SHADOW_QUALITY_SOFT_LOW, RenderingServer.SHADOW_QUALITY_SOFT_HIGH, RenderingServer.SHADOW_QUALITY_SOFT_ULTRA][l])
+	vp.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_2X, Viewport.MSAA_4X][l] if not mobile else (Viewport.MSAA_DISABLED if l < 2 else Viewport.MSAA_2X)
+	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if l <= 2 else Viewport.SCREEN_SPACE_AA_DISABLED
+	vp.use_taa = l >= 3 and not mobile
+	# Low draws the 3D picture at 75 % of the screen and sharpens it back up (FSR): far fewer pixels to fill
+	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if l == 0 and not mobile else Viewport.SCALING_3D_MODE_BILINEAR
+	vp.scaling_3d_scale = 0.75 if l == 0 else 1.0
+	vp.mesh_lod_threshold = [4.0, 2.0, 1.0, 0.5][l]
+	if traffic and traffic.mm_people: traffic.mm_people.visible_instance_count = int(traffic.mm_people.instance_count * [0.4, 0.7, 1.0, 1.0][l])
 
 func set_night(on: bool) -> void:
 	is_night = on
@@ -130,7 +159,7 @@ func set_night(on: bool) -> void:
 		sm.ground_horizon_color = Color(0.18, 0.15, 0.17); sm.ground_bottom_color = Color(0.03, 0.03, 0.04); sm.sky_curve = 0.1
 		sky.sky_material = sm
 		env.ambient_light_energy = 0.45; env.tonemap_exposure = 1.25; env.glow_intensity = 0.7; env.glow_hdr_threshold = 1.0
-		env.fog_light_color = Color(0.2, 0.22, 0.3); env.fog_density = 0.0009; env.fog_aerial_perspective = 0.2; env.fog_sun_scatter = 0.0
+		env.fog_light_color = Color(0.2, 0.22, 0.3); env.fog_sun_scatter = 0.0
 		sun.light_color = Color(0.62, 0.7, 1.0); sun.light_energy = 0.35; sun.rotation_degrees = Vector3(-38, -128, 0)
 		fill.light_color = Color(1.0, 0.75, 0.5); fill.light_energy = 0.12; fill.rotation_degrees = Vector3(-60, 40, 0)
 	else:
@@ -139,10 +168,19 @@ func set_night(on: bool) -> void:
 		ps.sun_disk_scale = 1.0; ps.ground_color = Color(0.35, 0.36, 0.33); ps.energy_multiplier = 1.0
 		sky.sky_material = ps
 		env.ambient_light_energy = 1.0; env.tonemap_exposure = 1.0; env.glow_intensity = 0.35; env.glow_hdr_threshold = 1.3
-		env.fog_light_color = Color(0.74, 0.82, 0.93); env.fog_density = 0.00028; env.fog_aerial_perspective = 0.35; env.fog_sun_scatter = 0.12
+		env.fog_light_color = Color(0.74, 0.82, 0.93); env.fog_sun_scatter = 0.12
 		sun.light_color = Color(1.0, 0.96, 0.9); sun.light_energy = 2.2; sun.rotation_degrees = Vector3(-47, -135, 0)
 		fill.light_color = Color(0.6, 0.72, 1.0); fill.light_energy = 0.18; fill.rotation_degrees = Vector3(-55, 45, 0)
 	env.sky = sky
+	_fog()
+
+## Fog on: far things fade into the sky. Off: the fog stays switched on with no thickness at all
+## (switching it off outright, or keeping it off the sky, turns the picture black on some graphics drivers).
+func _fog() -> void:
+	var on := Settings.fog()
+	env.fog_density = (0.0009 if is_night else 0.00028) if on else 0.0
+	env.fog_aerial_perspective = (0.2 if is_night else 0.35) if on else 0.0
+	env.fog_sky_affect = 1.0
 
 # ---------- labels and the info view ----------
 func _label(b: Dictionary) -> void:
@@ -311,8 +349,8 @@ func _ray_pick(pos: Vector2) -> String:
 		if b.get("hidden", false): continue
 		if b.get("decor", false) and not (shared and shared.can_edit(b)): continue
 		var w: float = b.pad[0] * 0.8; var d: float = b.pad[1] * 0.8
-		if b.key == "aeroporto": w = 50; d = 84
 		var box := AABB(Vector3(b.x - w / 2, b.y0, b.z - d / 2), Vector3(w, float(b.top) + 1.0, d))
+		if b.key == "aeroporto": box = AABB(Vector3(b.x + Airport.AREA.position.x, 0, b.z + Airport.AREA.position.y), Vector3(Airport.AREA.size.x, 14, Airport.AREA.size.y))
 		var hit = box.intersects_ray(from, dir)
 		if hit != null:
 			var dd: float = from.distance_to(hit)
@@ -636,7 +674,7 @@ func take_off(repo: String, tag: String) -> void:
 	if from.is_empty(): return
 	var capital: bool = from.get("key", "") == "aeroporto"
 	# the capital's planes roll down its runway; a friend's plane rolls out from the front of its airport
-	var start := Vector3(from.x + 15, 0.3, from.z + 36) if capital else Vector3(from.x, 0.4, from.z + float(from.pad[1]) / 2.0 + 4.0)
+	var start := Vector3(from.x + Airport.RWY_X, 0.3, from.z + 100) if capital else Vector3(from.x, 0.4, from.z + float(from.pad[1]) / 2.0 + 4.0)
 	var dir := 1.0 if capital else -1.0
 	var p := bld._plane(self, start, col, 1.0)
 	p.rotation.y = PI if capital else 0.0
@@ -678,6 +716,7 @@ func _shots(dt: float) -> void:
 			if a == "--night": set_night(true)
 			if a == "--upd": ui.show_update("1.1.3")
 			if a.begins_with("--open="): open(a.substr(7))
+			if a == "--settings": ui.open_settings()
 			if a == "--city": ui.open_city()
 			if a == "--edit": ui.edit_btn.button_pressed = true
 			if a == "--answer": ui.show_answer({"to_owner": "Alfredo", "title": "Aviões nas cidades", "status": "partly", "choice": [0, 1], "body": "Olá!\n1. Releases de todas as cidades.\n2. Descolar do aeroporto da cidade certa.\n3. Versões fora do GitHub."})
@@ -701,6 +740,7 @@ func _shots(dt: float) -> void:
 # ---------- every frame ----------
 func _process(dt: float) -> void:
 	t += dt
+	Trace.frame()
 	if drag_key != "" and not drag_on:
 		drag_t += dt
 		if mobile and drag_t >= 0.35 and not rig.locked:
