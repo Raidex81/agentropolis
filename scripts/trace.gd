@@ -18,7 +18,7 @@ static func frame() -> void:
 	var now := Time.get_ticks_msec()
 	if Engine.get_process_frames() > 2 and now - _frame_at > 250: mark("slow frame: %d ms" % (now - _frame_at))
 	_frame_at = now
-	if now > 60000:
+	if now > (20000 if OS.get_environment("TRACE_SOON") != "" else 60000):
 		done = true
 		var f := FileAccess.open("user://startup.txt", FileAccess.WRITE)
 		if f: f.store_string("Agentropolis %s — start, step by step\n%s\n" % [ProjectSettings.get_setting("application/config/version", "?"), "\n".join(lines)])

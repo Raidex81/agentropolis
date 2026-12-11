@@ -375,31 +375,17 @@ func _guest(g: Node3D, b: Dictionary, c: Color, cc: Color) -> float:
 func _main(g: Node3D, b: Dictionary, c: Color, cc: Color) -> float:
 	var tint := c.lerp(Color("#8d9aa8"), 0.15)
 	match b.key:
-		"riftgate":
-			Geo.add(g, Geo.box(30, 1.2, 30), Geo.ground(4), Vector3(0, 0.3, 0))
-			var base := Node3D.new(); base.position.y = 0.9; g.add_child(base)
-			tower(base, 9, 28, 9, tint, 0.7, Vector3.ZERO, {"twist": 0.32, "taper": 0.72, "from": 0.74, "style": 2}, cc)
-			for sd in [-1, 1]:
-				tower(base, 5, 9, 7, Color("#3d2a73"), 0.6, Vector3(sd * 7.2, 0, 0), {"style": 0}, cc)
-			Geo.add(base, Geo.box(6.4, 2, 6.4), Geo.mat(0x3d2a73, 0.4, 0.4, 0.8, 0x7b54d6), Vector3(0, 29, 0))
-			Geo.add(base, Geo.cyl(0.14, 0.36, 3.4, 8), Geo.mat(0xcbb8ff, 0.8, 0.3), Vector3(0, 31.6, 0))
-			spinners.append(Geo.add(base, Geo.sphere(1.7, 4), Geo.mat(0xd6336c, 0.3, 0.3, 2.0, 0xb1124f), Vector3(0, 34.6, 0)))
-			spinners.append(Geo.add(base, Geo.torus(4.0, 0.1, 64), Geo.mat(0xb18cff, 0, 0.5, 3.0), Vector3(0, 31, 0), Vector3(1.25, 0, 0), false))
-			screen(base, 7.6, 4.1, Vector3(0, 18.5, 4.75), poster)
-			return 37.0
-		"yliop":
-			tower(g, 11, 15, 7, tint, 0.6, Vector3.ZERO, {"taper": 0.8, "from": 0.45, "style": 1}, cc)
-			tower(g, 5, 9, 5, Color("#24489c"), 0.5, Vector3(-7.2, 0, 0.5), {"style": 0}, cc)
-			spinners.append(Geo.add(g, Geo.torus(1.4, 0.2, 32), Geo.mat(0x7fd0ff, 0.2, 0.3, 2.5, 0x3aa0ff), Vector3(0, 17.2, 0), Vector3(PI / 2, 0, 0)))
-			return 19.0
-		"urgencias":
-			return arch(g, "hospital", 12, 12, c, b.name, 0, cc)
-		"dune":
-			Geo.add(g, Geo.cyl(7.6, 8, 0.3, 48), Geo.ground(5), Vector3(0, 0.15, 0))
-			Geo.add(g, Geo.sphere(5, 40, true), Geo.mat(0xd88a3a, 0.4, 0.3, 0.3, 0xff9a40), Vector3(0, 0.3, 0))
-			Geo.add(g, Geo.torus(5.3, 0.12, 64), Geo.mat(0xff9a40, 0, 0.5, 3.0), Vector3(0, 0.4, 0), Vector3.ZERO, false)
-			Geo.add(g, Geo.sphere(0.7, 16), Geo.mat(0xffe7b0, 0, 0.5, 3.0), Vector3(0, 8.5, 0), Vector3.ZERO, false)
-			return 10.0
+		"riftgate", "yliop", "urgencias", "dune", "seguranca", "fire", "agentropolis":
+			# the landmarks: each one shaped by what it does (scripts/landmarks.gd)
+			var lm := Landmark.new(self); lm.name = "Landmark"; g.add_child(lm)
+			match b.key:
+				"riftgate": return lm.riftgate(c, cc)
+				"yliop": return lm.yliop(c, cc)
+				"urgencias": return lm.urgencias(c, cc)
+				"dune": return lm.dune(c, cc)
+				"seguranca": return lm.security(c, cc)
+				"fire": return lm.fire(c, cc)
+				_: return lm.city_hall(c, cc)
 		"dnd":
 			var t := arch(g, "fortress", 10, 9, c, b.name, 0, cc)
 			spinners.append(Geo.add(g, Geo.sphere(1.5, 5), Geo.mat(0xe23a54, 0.3, 0.3, 1.5, 0xb1123a), Vector3(0, t + 3, 0)))
@@ -438,12 +424,6 @@ func _main(g: Node3D, b: Dictionary, c: Color, cc: Color) -> float:
 			for p in [Vector2(4, 1.5), Vector2(8, -1.5)]:
 				Geo.add(g, Geo.cyl(0.5, 0.5, 10, 12), Geo.mat(0x6f7a8c, 0.7, 0.4), Vector3(p.y, p.x, 0), Vector3(PI / 2, 0, 0))
 			return 17.0
-		"seguranca":
-			var t3 := arch(g, "hub", 9, 9, Color("#2b4a9e"), b.name, 0, cc)
-			for i in range(2):
-				var col := Color(0.2, 0.4, 1) if i == 0 else Color(1, 0.15, 0.15)
-				beacon(g, Vector3(-0.8 + i * 1.6, t3 + 0.6, 0), col)
-			return t3 + 2
 		"correios":
 			return arch(g, "post", 10, 12, Color("#b8322f"), b.name, 0, cc)
 		"fabrica":
@@ -470,19 +450,6 @@ func _main(g: Node3D, b: Dictionary, c: Color, cc: Color) -> float:
 			Geo.add(reel, Geo.cyl(2.4, 2.4, 0.35, 32), Geo.mat(0xc9ced4, 0.9, 0.25), Vector3.ZERO, Vector3(PI / 2, 0, 0))
 			spinners.append(reel)
 			return 20.0
-		"fire":
-			var brick := Geo.ground(7)
-			Geo.add(g, Geo.box(16, 7, 10), brick, Vector3(0, 3.5, 0))
-			Geo.add(g, Geo.box(16.4, 0.5, 10.4), Geo.mat(0xd6d0c4, 0, 0.7), Vector3(0, 7.2, 0))
-			for i in range(3):
-				Geo.add(g, Geo.box(3.8, 4.4, 0.12), Geo.mat(0xffe2b0, 0, 0.5, 0.9, 0xffc88a), Vector3(-5 + i * 5, 2.2, 5.06), Vector3.ZERO, false)
-			Geo.add(g, Geo.box(3.4, 14, 3.4), brick, Vector3(6.2, 7, -3.2))
-			Geo.add(g, Geo.box(4, 0.6, 4), Geo.mat(0xd6d0c4), Vector3(6.2, 14.3, -3.2))
-			beacon(g, Vector3(6.2, 15.1, -3.2))
-			sign_text(g, "FIRE STATION", Color("#ff5a3a"), Vector3(0, 6.2, 5.13), 80)
-			return 17.0
-		"agentropolis":
-			return _city_hall(g, c, cc)
 		"aeroporto":
 			return _airport(g, b)
 	return arch(g, "twist", 8, 12, c, b.name, 0, cc)

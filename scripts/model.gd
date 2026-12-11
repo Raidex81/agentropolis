@@ -83,10 +83,17 @@ static func _shape(p: Dictionary) -> Mesh:
 			var pl := PlaneMesh.new(); var sz = p.get("size", [2, 2]); pl.size = Vector2(_num(sz[0] if sz is Array else 2, 0.01, 400, 2), _num(sz[1] if sz is Array and sz.size() > 1 else 2, 0.01, 400, 2)); return pl
 		"quad":
 			var q := QuadMesh.new(); var qs = p.get("size", [2, 2]); q.size = Vector2(_num(qs[0] if qs is Array else 2, 0.01, 400, 2), _num(qs[1] if qs is Array and qs.size() > 1 else 2, 0.01, 400, 2)); return q
-		"prism": return _prism(p)
-		"lathe": return _lathe(p, sides)
-		"mesh": return _raw(p)
+		"prism", "lathe", "mesh":
+			# the costly shapes are kept once made: a friend's city redrawn after an edit reuses them
+			var key := hash([p.shape, p.get("points"), p.get("profile"), p.get("vertices"), p.get("triangles"), p.get("height"), sides, rules])
+			if _mesh_cache.has(key): return _mesh_cache[key]
+			var m: Mesh = _prism(p) if p.shape == "prism" else (_lathe(p, sides) if p.shape == "lathe" else _raw(p))
+			if _mesh_cache.size() > 3000: _mesh_cache.clear()
+			_mesh_cache[key] = m
+			return m
 	return null
+
+static var _mesh_cache := {}
 
 ## A flat outline pushed up into a solid (walls and a flat top), like a building's footprint.
 static func _prism(p: Dictionary) -> Mesh:

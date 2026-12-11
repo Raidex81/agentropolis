@@ -176,6 +176,23 @@ func _ready() -> void:
 				for c in j.cities:
 					if int(c.slot) == int(a.substr(10)): me = {"id": c.id, "key": "x".repeat(48), "slot": int(c.slot)}
 		if j is Dictionary: _apply(j.cities, j.buildings, j.links); status = {"founder_open": "--founder" in OS.get_cmdline_user_args(), "cities": j.cities.size()}
+	# tell the map which Agentropolis this player runs, so others can see when someone is behind
+	if mock == "" and not me.is_empty():
+		rpc_call("ag_hello", {"p_city": me.id, "p_key": me.key, "p_version": str(ProjectSettings.get_setting("application/config/version", "0.0.0"))}, func(_ok, _r): pass)
+
+var versions := {}   # city id -> the Agentropolis version its owner last opened
+
+## "" when the owner runs the same version as this one (or newer); else a short note.
+func version_note(city_id: String) -> String:
+	var v := str(versions.get(city_id, ""))
+	var mine := str(ProjectSettings.get_setting("application/config/version", "0.0.0"))
+	if v == "": return "Their Agentropolis is older than 1.7.1 (it doesn't say its version yet), so their screen can show some things differently. Ask them to update: Update button, or close and reopen."
+	if _ver(v) < _ver(mine): return "They use Agentropolis %s (yours is %s): until they update, some things look different on their screen." % [v, mine]
+	return ""
+
+static func _ver(v: String) -> int:
+	var p := v.split(".")
+	return int(p[0]) * 10000 + (int(p[1]) if p.size() > 1 else 0) * 100 + (int(p[2]) if p.size() > 2 else 0)
 
 var clock := 0.0
 func _process(dt: float) -> void:
@@ -186,7 +203,8 @@ func _process(dt: float) -> void:
 	for tr in traffics.values(): tr.step(dt)
 	var now := fmod(Time.get_unix_time_from_system(), 86400.0)
 	for a in anims_of.values(): CityModel.step(a, now)
-	if _more: draw()
+	if not jobs.is_empty(): _run_jobs()
+	elif _more: draw()
 	if mock != "": return
 	poll_t -= dt
 	if poll_t <= 0:
@@ -232,9 +250,16 @@ func refresh_now() -> void:
 
 func _fetch() -> void:
 	# a light check first; only the cities that changed are downloaded again
-	_fetch_json("ag_cities?select=id,slot,lands,moves_used,name,owner_name,color,updated_at&order=slot", func(cs):
+	_fetch_json("ag_cities?select=id,slot,lands,moves_used,name,owner_name,color,updated_at,app_version,seen_at&order=slot", func(cs):
 		if not (cs is Array): online = false; return
 		online = true
+		var mine := _ver(str(ProjectSettings.get_setting("application/config/version", "0.0.0")))
+		for c in cs:
+			if not (c is Dictionary): continue
+			var v := str(c.get("app_version", "")) if c.get("app_version") != null else ""
+			versions[str(c.get("id", ""))] = v
+			# a friend already runs a newer Agentropolis: fetch it now, so everyone sees the same city
+			if v != "" and _ver(v) > mine and main.feed: main.feed.check_soon()
 		var want: Array = []
 		var keep := {}
 		for c in cs:
@@ -316,6 +341,27 @@ func _city_sig(c: Dictionary) -> String:
 	return "%s|%s|%s" % [c.updated_at, JSON.stringify(c.shared), JSON.stringify(city_links.get(c.id, []))]
 
 var _more := false
+var jobs: Array = []        # [city id, its node, building] waiting to be built
+var _job_t0 := 0
+
+## Builds friends' buildings for at most a few milliseconds per frame, so the city keeps moving
+## while they appear (a big city used to freeze the app for a second or more).
+func _run_jobs() -> void:
+	if _job_t0 == 0: _job_t0 = Time.get_ticks_msec()
+	var t0 := Time.get_ticks_usec()
+	var slice := 9000 if OS.has_feature("mobile") else 6000
+	while not jobs.is_empty() and Time.get_ticks_usec() - t0 < slice:
+		var j: Array = jobs.pop_front()
+		var id: String = j[0]
+		if not nodes.has(id) or nodes[id] != j[1] or not is_instance_valid(j[1]): continue   # that city was redrawn meanwhile
+		var b: Dictionary = j[2]
+		main.add_building(b)
+		if anims_of.has(id): anims_of[id].append_array(b.get("anims", []))
+	if jobs.is_empty():
+		Trace.mark("friends' buildings built (spread over %d ms)" % (Time.get_ticks_msec() - _job_t0))
+		_job_t0 = 0
+		_more = true   # now the frontiers and the connection lines
+
 func draw() -> void:
 	var changed := false
 	for id in nodes.keys():
@@ -330,6 +376,8 @@ func draw() -> void:
 		Trace.mark("%s's city drawn in %d ms" % [str(c.owner_name), Time.get_ticks_msec() - t0])
 		_more = true
 		return
+	# frontiers and connection lines wait until every building of every city is up
+	if not jobs.is_empty(): return
 	if _more: _more = false; changed = true
 	if changed or frontier == null:
 		_find_moved()
@@ -534,7 +582,7 @@ func _draw_city(c: Dictionary) -> void:
 	# the buildings and objects, as the city made them
 	var ks: Array = []
 	var anims: Array = []
-	var budget := {"verts": 350000 if OS.has_feature("mobile") else 1200000, "lights": 8 if OS.has_feature("mobile") else 24}
+	var budget := {"verts": 350000 if OS.has_feature("mobile") else 1200000, "lights": ([0, 4, 8, 8] if OS.has_feature("mobile") else [4, 12, 24, 32])[Settings.level()]}
 	var pads := SurfaceTool.new(); pads.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var npads := 0
 	var land: Array = []
@@ -556,8 +604,7 @@ func _draw_city(c: Dictionary) -> void:
 			"decor": decor, "rot": float(d.get("rot", 0)), "budget": budget, "rules": int(ex.get("model_rules", 1))}
 		if bool(d.get("lot", true)) and not decor:
 			Geo.quad_at(pads, Vector2(b.x, b.z), b.pad[0], b.pad[1], 0.04); npads += 1
-		main.add_building(b)
-		anims.append_array(b.get("anims", []))
+		jobs.append([c.id, G, b])   # built a few at a time, between frames (see _run_jobs)
 		ks.append(k)
 	if npads > 0: Geo.add(G, Geo.commit(pads), Geo.ground(3), Vector3.ZERO, Vector3.ZERO, false)
 	keys_of[c.id] = ks

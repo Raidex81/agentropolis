@@ -392,6 +392,8 @@ func _open_guest(key: String, b: Dictionary, conns: Array) -> void:
 	var city: Dictionary = sh.cities.get(str(b.city_id), {})
 	var cc := Color.html(str(city.get("color", "#5b7fa6"))) if Color.html_is_valid(str(city.get("color", ""))) else Color("#5b7fa6")
 	d_body.add_child(_lbl("■ In %s · %s's city" % [b.city_name, b.owner], 14, cc.lightened(0.3)))
+	var vn: String = main.shared.version_note(str(b.city_id)) if str(b.city_id) != str(main.shared.me.get("id", "")) else ""
+	if vn != "": d_body.add_child(_lbl(vn, 13, WARM))
 	var cat := Buildings.category(b)
 	var what: String = Buildings.ARCH_NOTE.get(str(b.arch), SharedMap.ARCH_NAMES.get(str(b.arch), ""))
 	d_body.add_child(_lbl("■ " + Buildings.CATS[cat].name + ((" · built as " + what) if what != "" else ""), 14, Buildings.CATS[cat].color))

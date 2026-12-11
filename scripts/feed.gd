@@ -43,7 +43,13 @@ func _process(dt: float) -> void:
 	_agents_t -= dt; _rel_t -= dt; _upd_t -= dt
 	if _agents_t <= 0: _agents_t = 20.0; _get_agents()
 	if _rel_t <= 0: _rel_t = GH_EVERY; _next_release()
-	if _upd_t <= 0: _upd_t = 3600.0; _check_update()
+	if _upd_t <= 0: _upd_t = 1200.0; _last_upd = _clock; _check_update()
+
+var _last_upd := -1000.0
+var _pending_tag := ""
+## Someone on the map runs a newer Agentropolis: look for it now (at most every 2 minutes).
+func check_soon() -> void:
+	if _clock - _last_upd > 120.0 and _pending_tag == "": _upd_t = minf(_upd_t, 1.0)
 
 func _http() -> HTTPRequest:
 	var h := HTTPRequest.new(); h.timeout = 20; add_child(h); return h
@@ -125,7 +131,7 @@ func _check_update() -> void:
 		if not (j is Dictionary): return
 		var tag := str(j.get("tag_name", "")).trim_prefix("v")
 		var cur := str(ProjectSettings.get_setting("application/config/version", "1.0.0"))
-		if tag == "" or not _newer(tag, cur): return
+		if tag == "" or not _newer(tag, cur) or tag == _pending_tag: return
 		for a in j.get("assets", []):
 			if str(a.get("name", "")) == ("agentropolis-android.pck" if OS.has_feature("android") else "agentropolis.pck"):
 				_download(str(a.browser_download_url), tag)
@@ -144,6 +150,7 @@ func _download(url: String, tag: String) -> void:
 		d.rename("update.pck.part", "update.pck")
 		var f := FileAccess.open("user://update_version.txt", FileAccess.WRITE)
 		f.store_string(tag)
+		_pending_tag = tag
 		update_ready.emit(tag))
 	h.request(url)
 
