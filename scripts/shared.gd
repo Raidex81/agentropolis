@@ -686,6 +686,12 @@ func _has_key(c: Dictionary, k: String) -> bool:
 		if str(d.key) == k: return true
 	return false
 
+## A request to Claude to change my city: my current city file goes with it, and Claude gives back the whole file changed.
+func change_prompt(request: String) -> String:
+	var fmt := PROMPT.substr(PROMPT.find("Write ONE JSON file"))
+	fmt = fmt.substr(0, fmt.find("Give me the file"))
+	return "I have a city of apps on the Agentropolis shared map (https://github.com/Raidex81/agentropolis). Change it as I ask below and give me back the WHOLE file my-city.json, changed, to download.\n\nWhat I want changed:\n\"\"\"\n%s\n\"\"\"\n\nKeep everything I did not ask to change exactly as it is: the same keys, places, names, texts and connections (others may have connected their buildings to mine by key). New buildings get new keys; put them in free spots inside my plot, not on a street.\n\nMy city file now:\n```json\n%s\n```\n\nThe format and its rules:\n%s\nGive me the file to download and check it is valid JSON. Then say in one or two lines what changed, and remind me: copy all its text and press My city › Paste a city file in Agentropolis." % [request, export_city(), fmt]
+
 const PROMPT := """I want to put my city of apps into Agentropolis, a shared map where friends' cities sit next to each other (https://github.com/Raidex81/agentropolis). Make me the file my-city.json that Agentropolis imports.
 
 Read my city first: the page, app or files where my city of apps is drawn — its buildings, where they stand, their names and descriptions, the roads, and EVERY connection between them (to my apps' sections and versions, to GitHub, Supabase, outside sources, and to anything of my friends'). If my city is a claude.ai artifact (a page made with Claude), read it with your artifact tools; if it is in a repository or a file, read it there. If you can't find it, ask me where it is.

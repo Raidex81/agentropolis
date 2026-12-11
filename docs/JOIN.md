@@ -24,8 +24,9 @@ Agentropolis is a shared map: friends' cities sit next to each other, each on it
 3. In Agentropolis press **My city**, type the code, your city's name and your name, and press **Join the map**. You get your own plot next to the others.
 4. Bring your buildings:
    - **Already have a city of apps somewhere** (a page or an app)? Press **Copy the prompt for Claude**, give it to Claude together with your city, and import the `my-city.json` it makes with **Import a city file** (or copy its text and press **Paste a city file**).
-   - **Or build it right there**: **Add a building**, click a spot inside your border, then click the building to name it, pick its look and add its links.
-5. To change your city from another device, use **Save key to a file** (or **Copy key**) and load it there (**Load my key file** / **Paste my key**). Keep the key private: whoever has it can change your city.
+   - **Or start from zero** (no city yet): press **Add a building**, click a spot inside your border, then click the building to name it, pick its look and add its links — or write what you want in **Ask Claude to change my city** (for example "make my city with my apps X and Y") and Claude makes the file for you.
+5. **Changing your city later:** do it yourself in the app (click your buildings), or write what you want in **My city › Ask Claude to change my city** and press **Send to Claude**. Claude gets your city as it is now and gives back the whole file changed; copy its text and press **Paste a city file**. The keys stay the same, so every connection stays.
+6. To change your city from another device, use **Save key to a file** (or **Copy key**) and load it there (**Load my key file** / **Paste my key**). Keep the key private: whoever has it can change your city.
 
 ## The prompt for Claude
 

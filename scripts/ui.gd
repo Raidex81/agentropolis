@@ -538,6 +538,20 @@ func open_city() -> void:
 			c.name = nm.text.strip_edges(); c.owner_name = ow.text.strip_edges(); c.color = "#" + col.color.to_html(false)
 			sh.put_mine(func(ok):
 				if ok: toast("Saved.", 3.0)))
+		d_body.add_child(_lbl("Ask Claude to change my city", 16, INK, true))
+		d_body.add_child(_lbl("Say what you want (new buildings, new connections, a different look...). Claude gets your city as it is now and gives you back the changed file: then press Paste a city file.", 13, MUTE))
+		var ct := TextEdit.new(); ct.custom_minimum_size = Vector2(0, 90 * scale_ui); ct.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
+		ct.placeholder_text = "E.g. add my new app Weather Now (a broadcast tower) next to my other apps, with its download link, connected to GitHub"
+		ct.add_theme_font_size_override("font_size", int(15 * scale_ui)); d_body.add_child(ct)
+		var cg := _btn("Send to Claude"); d_body.add_child(cg)
+		cg.pressed.connect(func():
+			if ct.text.strip_edges().length() < 5: toast("Write what should change in your city.", 4.0); return
+			var pr := sh.change_prompt(ct.text.strip_edges())
+			DisplayServer.clipboard_set(pr)
+			if pr.length() < 6000:
+				OS.shell_open("https://claude.ai/new?q=" + pr.uri_encode()); toast("Claude is opening with your request and your city (also copied).", 7.0)
+			else:
+				OS.shell_open("https://claude.ai/new"); toast("Your request and your city are copied: paste them in Claude (Ctrl+V), then bring back the file with Paste a city file.", 10.0))
 		d_body.add_child(_lbl("Buildings (%d)" % c.buildings.size(), 16, INK, true))
 		var add := _btn("Add a building"); d_body.add_child(add)
 		add.pressed.connect(func():
@@ -611,6 +625,7 @@ func _import_section(c: Dictionary) -> void:
 	d_body.add_child(_lbl("Import your city" if empty else "Bring your city from elsewhere", 18 if empty else 16, WARM if empty else INK, true))
 	if empty:
 		d_body.add_child(_lbl("1. Press Copy the prompt for Claude.\n2. In Claude, paste it and give Claude your city (your city page or app).\n3. Claude gives you my-city.json: copy all its text and press Paste a city file (or save it and press Import a city file).\nYour buildings, their places, links and connections come in as they are.", 14, INK))
+		d_body.add_child(_lbl("No city yet? Start from zero: press Add a building and click a spot on your plot, or write what you want in Ask Claude to change my city (for example \"make my city with my apps X and Y\") and Claude builds the file for you.", 14, WARM))
 	else:
 		d_body.add_child(_lbl("Copy the prompt, give it to Claude with your city's page or app, and import the file it makes (it replaces your city here; keep the same keys and the connections others made to your buildings stay).", 13, MUTE))
 	var cp := _btn("Copy the prompt for Claude"); d_body.add_child(cp)
