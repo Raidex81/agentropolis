@@ -33,6 +33,7 @@ var cur := ""
 var cur_b: Dictionary = {}
 var city_btn: Button
 var edit_btn: Button
+var req_btn: Button
 var scale_ui := 1.0
 
 const BG := Color(0.05, 0.08, 0.14, 0.92)
@@ -84,6 +85,8 @@ func setup(m: Node, d: Dictionary, index: Dictionary) -> void:
 	links_btn.toggled.connect(func(on): toggle_links.emit(on))
 	city_btn = _btn("My city"); hb.add_child(city_btn)
 	city_btn.pressed.connect(func(): open_city())
+	req_btn = _btn("Requests"); req_btn.visible = false; hb.add_child(req_btn)
+	req_btn.pressed.connect(func(): open_requests())
 	edit_btn = _btn("Edit"); edit_btn.toggle_mode = true; edit_btn.visible = false; hb.add_child(edit_btn)
 	edit_btn.tooltip_text = "Change your city: drag buildings, add, change or remove them, add land"
 	edit_btn.toggled.connect(func(on):
@@ -95,10 +98,7 @@ func setup(m: Node, d: Dictionary, index: Dictionary) -> void:
 	night.toggled.connect(func(on): toggle_night.emit(on))
 	update_btn = _btn("Update"); update_btn.visible = false; hb.add_child(update_btn)
 	update_btn.add_theme_color_override("font_color", Color(0.55, 0.95, 0.6))
-	update_btn.pressed.connect(func():
-		# restart straight into the new version (it is loaded at start by boot.gd)
-		OS.set_restart_on_exit(true, OS.get_cmdline_args())
-		get_tree().quit())
+	update_btn.pressed.connect(func(): _restart_into_update())
 	var help := _btn("?"); hb.add_child(help)
 	help.pressed.connect(func(): toast("Drag or W A S D to move · wheel to zoom · right/middle drag or arrows to turn · click a building to open it · Info view colours every building by what it is · Ctrl+F finds a building", 9.0))
 	results = ItemList.new(); results.visible = false; results.position = Vector2(14, 92 * scale_ui); results.custom_minimum_size = Vector2(420 * scale_ui, 0)
@@ -165,13 +165,25 @@ func _process(dt: float) -> void:
 		if search.has_focus(): search.release_focus(); results.visible = false
 		elif drawer.visible: close()
 
+func _restart_into_update() -> void:
+	# the new version is loaded at start by boot.gd
+	if not OS.has_feature("mobile"): OS.set_restart_on_exit(true, OS.get_cmdline_args())
+	get_tree().quit()
+
+## A new version is downloaded: ask whether to update now or later (later = the next time the app opens).
 func show_update(v: String) -> void:
-	if OS.has_feature("mobile"):
-		toast("Agentropolis %s is ready: it installs itself the next time you open the app." % v, 8.0)
-		return
-	update_btn.text = "Restart for v%s" % v.trim_prefix("v")
+	var ver := v.trim_prefix("v")
+	update_btn.text = "Update to v%s" % ver
 	update_btn.visible = true
-	toast("Agentropolis %s is downloaded. It installs itself next time you open the app, or press \"Restart for v%s\" now." % [v, v.trim_prefix("v")], 9.0)
+	var dlg := ConfirmationDialog.new()
+	dlg.title = "Agentropolis %s is ready" % ver
+	dlg.dialog_text = "A new version of Agentropolis is downloaded.\n\nUpdate now: the app %s and opens the new version.\nLater: keep working; it installs itself the next time you open the app (or press \"Update to v%s\" at the top when you are ready)." % ["closes (open it again)" if OS.has_feature("mobile") else "restarts in a few seconds", ver]
+	dlg.ok_button_text = "Update now"; dlg.cancel_button_text = "Later"
+	dlg.dialog_autowrap = true; dlg.min_size = Vector2i(int(460 * scale_ui), 0)
+	add_child(dlg)
+	dlg.confirmed.connect(func(): _restart_into_update())
+	dlg.canceled.connect(func(): dlg.queue_free(); toast("OK: it installs itself the next time you open Agentropolis.", 5.0))
+	dlg.popup_centered()
 
 func toast(t: String, secs := 6.0) -> void:
 	toast_label.text = t; toast_label.visible = true; toast_t = secs; _layout()
@@ -284,12 +296,15 @@ func open(key: String, agents: Array, conns: Array) -> void:
 			t.add_theme_font_size_override("font_size", int(14 * scale_ui)); t.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 			t.pressed.connect(func(): pick.emit(other))
 			d_body.add_child(t)
-	# agents
+	# agents: the owner sees what they do; others only see that someone is at work
 	d_body.add_child(_lbl("Agents here", 16, INK, true))
 	if agents.is_empty():
 		d_body.add_child(_lbl("No agent is working here right now.", 14, MUTE))
-	for a in agents:
-		d_body.add_child(_lbl("● %s · %s · %s" % [str(a.kind), str(a.state), str(a.updated_at).substr(0, 16).replace("T", " ")], 14, WARM if a.state == "working" else MUTE))
+	elif not owner_ok:
+		d_body.add_child(_lbl("● %d agent%s at work here" % [agents.size(), "" if agents.size() == 1 else "s"], 14, WARM))
+	else:
+		for a in agents:
+			d_body.add_child(_lbl("● %s · %s · %s" % [str(a.kind), str(a.state), str(a.updated_at).substr(0, 16).replace("T", " ")], 14, WARM if a.state == "working" else MUTE))
 	# a request to Claude (only the city's owner)
 	if not owner_ok:
 		drawer.visible = true; tip.visible = false
@@ -681,3 +696,157 @@ func _land_section(c: Dictionary) -> void:
 			if not gb.text.begins_with("Sure?"): gb.text = "Sure? What stands on it is no longer shown"; return
 			sh.rpc_call("ag_drop_land", {"p_city": sh.me.id, "p_key": sh.me.key, "p_slot": s}, func(ok, r):
 				toast("Plot given back." if ok else "Not done: " + str(r), 5.0); sh.refresh_now()))
+
+
+# ---------- requests and suggestions between cities ----------
+func set_requests_badge(n_new: int) -> void:
+	req_btn.visible = not main.shared.me.is_empty()
+	req_btn.text = "Requests (%d new)" % n_new if n_new > 0 else "Requests"
+	req_btn.add_theme_color_override("font_color", WARM if n_new > 0 else INK)
+
+## The numbered or bulleted points of a request, so they can be chosen one by one.
+static func request_items(body: String) -> Array:
+	var items: Array = []
+	var re := RegEx.new(); re.compile("^\\s*(\\d+[.)]|[-•*])\\s+")
+	for line in body.split("\n"):
+		if re.search(line) != null: items.append(re.sub(line, "").strip_edges())
+		elif not items.is_empty() and line.strip_edges() != "": items[-1] += " " + line.strip_edges()
+	return items if items.size() >= 2 else []
+
+func open_requests() -> void:
+	var sh: SharedMap = main.shared
+	cur = "__req"; cur_b = {}
+	for ch in d_body.get_children(): ch.queue_free()
+	_head("Between cities", "Requests")
+	var inbox: Array = sh.inbox
+	var picks := []   # [request, item index or -1, CheckBox]
+	d_body.add_child(_lbl("Received (%d)" % inbox.size(), 18, INK, true))
+	if inbox.is_empty(): d_body.add_child(_lbl("No requests yet. Friends send them from My city's map with Requests › Send a suggestion.", 13, MUTE))
+	for r in inbox:
+		var box := VBoxContainer.new(); d_body.add_child(box)
+		var top := HBoxContainer.new(); box.add_child(top)
+		var cb := CheckBox.new(); top.add_child(cb); picks.append([r, -1, cb])
+		var tl := _lbl("%s — %s" % [r.title, r.from_owner], 16, INK, true); tl.size_flags_horizontal = Control.SIZE_EXPAND_FILL; top.add_child(tl)
+		var st: String = {"new": "NEW", "analysing": "being analysed", "accepted": "accepted", "partly": "partly accepted", "refused": "refused", "done": "done"}.get(str(r.status), str(r.status))
+		box.add_child(_lbl("From %s (%s) · %s · %s" % [r.from_owner, r.from_name, str(r.created_at).substr(0, 16).replace("T", " "), st], 12, WARM if r.status == "new" else MUTE))
+		var items := request_items(str(r.body))
+		if items.is_empty():
+			box.add_child(_lbl(str(r.body), 14, MUTE))
+		else:
+			var intro := str(r.body).split("\n")[0]
+			if request_items(intro).is_empty(): box.add_child(_lbl(intro, 14, MUTE))
+			for i in range(items.size()):
+				var ic := CheckBox.new(); ic.text = "%d. %s" % [i + 1, items[i]]; ic.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+				ic.custom_minimum_size.x = 300; ic.add_theme_font_size_override("font_size", int(13 * scale_ui)); box.add_child(ic)
+				picks.append([r, i, ic])
+		var row := HBoxContainer.new(); box.add_child(row)
+		var ok := _btn("Accept and apply"); var an := _btn("Analyse first"); var no := _btn("Refuse")
+		for x in [ok, an, no]:
+			x.size_flags_horizontal = Control.SIZE_EXPAND_FILL; row.add_child(x)
+		ok.pressed.connect(func(): _act([r], {}, "apply"))
+		an.pressed.connect(func(): _act([r], {}, "analyse"))
+		no.pressed.connect(func(): _refuse([r]))
+		if str(r.status) in ["accepted", "partly", "analysing"]:
+			var dn := _btn("Mark as done"); dn.flat = true; box.add_child(dn)
+			dn.pressed.connect(func(): sh.rpc_call("ag_decide", {"p_city": sh.me.id, "p_key": sh.me.key, "p_request": r.id, "p_status": "done"}, func(_ok, _r): sh.load_requests()))
+		box.add_child(HSeparator.new())
+	if inbox.size() > 0:
+		d_body.add_child(_lbl("Tick requests (or single points) above, then:", 13, MUTE))
+		var row2 := HBoxContainer.new(); d_body.add_child(row2)
+		var ok2 := _btn("Apply the chosen"); var an2 := _btn("Analyse the chosen"); var no2 := _btn("Refuse the chosen")
+		for x in [ok2, an2, no2]:
+			x.size_flags_horizontal = Control.SIZE_EXPAND_FILL; row2.add_child(x)
+		var chosen := func() -> Array:
+			var reqs: Array = []; var pts := {}
+			for p in picks:
+				if not (p[2] as CheckBox).button_pressed: continue
+				if not reqs.has(p[0]): reqs.append(p[0])
+				if p[1] >= 0: pts.get_or_add(str(p[0].id), []).append(p[1])
+			return [reqs, pts]
+		ok2.pressed.connect(func():
+			var c: Array = chosen.call()
+			if c[0].is_empty(): toast("Tick at least one request or point.", 4.0); return
+			_act(c[0], c[1], "apply"))
+		an2.pressed.connect(func():
+			var c: Array = chosen.call()
+			if c[0].is_empty(): toast("Tick at least one request or point.", 4.0); return
+			_act(c[0], c[1], "analyse"))
+		no2.pressed.connect(func():
+			var c: Array = chosen.call()
+			if c[0].is_empty(): toast("Tick at least one request.", 4.0); return
+			_refuse(c[0]))
+	# send one
+	d_body.add_child(_lbl("Send a suggestion", 18, INK, true))
+	var to := OptionButton.new(); var ids: Array = []
+	for id in sh.cities:
+		if id == str(sh.me.id): continue
+		var c: Dictionary = sh.cities[id]
+		to.add_item("%s (%s)" % [c.owner_name, "capital" if int(c.slot) == 0 else str(c.name)]); ids.append(id)
+	d_body.add_child(to)
+	var tt := _field("Title", "", "What it is about, in a few words")
+	d_body.add_child(_lbl("Your suggestion (number the points if there are several: 1. … 2. …)", 13, MUTE))
+	var bt := TextEdit.new(); bt.custom_minimum_size = Vector2(0, 140 * scale_ui); bt.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY; bt.add_theme_font_size_override("font_size", int(14 * scale_ui)); d_body.add_child(bt)
+	var sb := _btn("Send"); d_body.add_child(sb)
+	sb.pressed.connect(func():
+		if ids.is_empty(): toast("There is nobody else on the map yet.", 4.0); return
+		if bt.text.strip_edges().length() < 5: toast("Write your suggestion.", 4.0); return
+		sh.rpc_call("ag_send_request", {"p_city": sh.me.id, "p_key": sh.me.key, "p_to": ids[to.selected], "p_title": tt.text.strip_edges(), "p_body": bt.text.strip_edges()}, func(ok, r):
+			if ok:
+				toast("Sent. You'll see the answer here.", 5.0); sh.load_requests()
+			else: toast("Not sent: " + str(r), 6.0)))
+	var sent: Array = sh.sent
+	if not sent.is_empty():
+		d_body.add_child(_lbl("Sent (%d)" % sent.size(), 16, INK, true))
+		for r in sent:
+			var st2: String = {"new": "not read yet", "analysing": "being analysed", "accepted": "accepted", "partly": "partly accepted", "refused": "refused", "done": "done"}.get(str(r.status), str(r.status))
+			d_body.add_child(_lbl("· %s → %s: %s%s" % [r.title, r.to_owner, st2, (" — \"%s\"" % r.reply) if str(r.reply) != "" else ""], 13, MUTE))
+	drawer.visible = true
+
+func _refuse(reqs: Array) -> void:
+	var sh: SharedMap = main.shared
+	var dlg := ConfirmationDialog.new(); dlg.title = "Refuse"; dlg.ok_button_text = "Refuse"; dlg.cancel_button_text = "Cancel"
+	var v := VBoxContainer.new(); dlg.add_child(v)
+	v.add_child(_lbl("A short answer for %s (optional):" % ", ".join(reqs.map(func(r): return str(r.from_owner))), 14, INK))
+	var le := LineEdit.new(); le.custom_minimum_size = Vector2(380 * scale_ui, 0); v.add_child(le)
+	add_child(dlg)
+	dlg.confirmed.connect(func():
+		for r in reqs: sh.rpc_call("ag_decide", {"p_city": sh.me.id, "p_key": sh.me.key, "p_request": r.id, "p_status": "refused", "p_reply": le.text.strip_edges()}, func(_ok, _r): pass)
+		toast("Refused.", 3.0); get_tree().create_timer(1.5).timeout.connect(func(): sh.load_requests())
+		dlg.queue_free())
+	dlg.canceled.connect(func(): dlg.queue_free())
+	dlg.popup_centered()
+
+## Accept (all, or the chosen points) and apply, or analyse first: Claude opens with the request(s) ready.
+func _act(reqs: Array, points: Dictionary, how: String) -> void:
+	var sh: SharedMap = main.shared
+	for r in reqs:
+		var pts: Array = points.get(str(r.id), [])
+		var status := "analysing" if how == "analyse" else ("partly" if not pts.is_empty() else "accepted")
+		sh.rpc_call("ag_decide", {"p_city": sh.me.id, "p_key": sh.me.key, "p_request": r.id, "p_status": status, "p_choice": pts}, func(_ok, _r): pass)
+	main.send_requests(reqs, points, how)
+	get_tree().create_timer(1.5).timeout.connect(func(): sh.load_requests())
+
+
+## The answer to a request I sent: yes, no (and why), or which points were accepted.
+func show_answer(r: Dictionary) -> void:
+	var who := str(r.get("to_owner", "?")); var title := str(r.get("title", ""))
+	var txt := ""
+	match str(r.status):
+		"accepted": txt = "%s ACCEPTED your request \"%s\". Claude is applying it." % [who, title]
+		"partly":
+			var items := request_items(str(r.get("body", "")))
+			var pts: Array = []
+			for i in r.get("choice", []):
+				var k := int(i)
+				pts.append(("%d. %s" % [k + 1, items[k]]) if k < items.size() else str(k + 1))
+			txt = "%s accepted PART of your request \"%s\":\n\n%s\n\nThe other points were not accepted." % [who, title, "\n".join(pts)]
+		"refused": txt = "%s REFUSED your request \"%s\"." % [who, title] + (("\n\nWhy: " + str(r.reply)) if str(r.get("reply", "")) != "" else "")
+		"analysing": txt = "%s is analysing your request \"%s\" first: you'll get the answer here." % [who, title]
+		"done": txt = "%s finished your request \"%s\": it is applied." % [who, title]
+		_: return
+	var dlg := AcceptDialog.new(); dlg.title = "Answer from %s" % who; dlg.dialog_text = txt; dlg.ok_button_text = "OK"
+	dlg.dialog_autowrap = true; dlg.min_size = Vector2i(int(440 * scale_ui), 0)
+	add_child(dlg)
+	dlg.confirmed.connect(func(): dlg.queue_free())
+	dlg.canceled.connect(func(): dlg.queue_free())
+	dlg.popup_centered()

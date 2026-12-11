@@ -116,6 +116,14 @@ Give me the file to download (my-city.json) and check it is valid JSON. Then lis
 
 `my-city.json` is made by the prompt above (its full format is in the prompt), or saved from the app with **My city › Save my city as a file**. Every city has full freedom: each building or object can carry its own 3D **model** (boxes, cylinders, domes, any mesh, materials like glass, brick or water, glowing parts, lamps, texts, and moving groups that spin, swing, bob, orbit, pulse or blink), streets can be curved and of any width, and the land can have water, plazas, sand and trees. Agentropolis only draws what the file describes — nothing in it is ever run as code — and it caps sizes so the map stays smooth on phones.
 
+## Requests and suggestions
+
+Press **Requests** at the top to send a suggestion to anyone on the map (number the points if there are several: 1. … 2. …). Only you and the person you send it to can read it. They can **Accept and apply**, **Refuse** (with a short reason), or **Analyse first** — Claude splits it into points and says what each costs and risks — and they can tick single points or several requests and apply only those. Their Claude does the work. When they answer, a message pops up in your Agentropolis: accepted, which points, or refused and why.
+
+## Your numbers, and theirs
+
+The line at the top shows your own city. You can see that someone else's agents are at work (how many), but not what they are doing.
+
 ## Planes for new versions
 
 When one of your apps publishes a new release on GitHub (the building's `repo`), everyone's Agentropolis sees it and a plane with the app's name and colour takes off from your city's airport — a building with the key `aeroporto` or `airport` — or from the capital's if you have none. Each app checks one repository every 75 seconds, so GitHub's free limit is never reached. For an app that updates itself outside GitHub, put a small public JSON file with a `"version"` field in `version_url`: every Agentropolis reads it every 30 minutes (so your site sees the internet address of the people who have Agentropolis open).

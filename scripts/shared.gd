@@ -46,6 +46,9 @@ var anchors: Array = []   # "city-<slot>" points in the index, where shared-proj
 var moved := {}           # capital key -> the same project in a friend's city
 var cache := {}           # id -> the full city, as last downloaded
 var anims_of := {}        # id -> moving parts of that city's models
+var inbox: Array = []     # requests to my city
+var sent: Array = []      # requests I sent
+var req_t := 3.0
 var release_targets := {} # "gh:owner/name" or "url:https://…" -> {name, color, airport}: whose plane takes off where
 
 static var _order: Array = []
@@ -143,6 +146,9 @@ func _ready() -> void:
 var clock := 0.0
 func _process(dt: float) -> void:
 	clock += dt
+	if not me.is_empty() and mock == "":
+		req_t -= dt
+		if req_t <= 0: req_t = 60.0; load_requests()
 	for tr in traffics.values(): tr.step(dt)
 	for a in anims_of.values(): CityModel.step(a, clock)
 	if mock != "": return
@@ -256,6 +262,7 @@ func _watch_releases() -> void:
 func _publish() -> void:
 	cities = cache
 	if ui and ui.edit_btn: ui.edit_btn.visible = not me.is_empty()
+	if ui and ui.req_btn: ui.req_btn.visible = not me.is_empty()
 	_watch_releases()
 	city_links = {}
 	for id in cache: city_links[id] = cache[id].links
@@ -742,6 +749,38 @@ func my_city() -> Dictionary:
 func can_edit(b: Dictionary) -> bool:
 	if me.is_empty() or not b.has("city_id"): return false
 	return str(b.city_id) == str(me.id) or (b.shared_with as Array).has(str(me.id))
+
+## Requests between cities: only the sender and the receiver can read them (with their city keys).
+func load_requests() -> void:
+	if me.is_empty(): return
+	rpc_call("ag_requests", {"p_city": me.id, "p_key": me.key}, func(ok, r):
+		if not ok or not (r is Dictionary): return
+		var before := inbox.filter(func(x): return x.status == "new").size()
+		inbox = r.get("inbox", []); sent = r.get("sent", [])
+		_answers()
+		var now_new := inbox.filter(func(x): return x.status == "new").size()
+		if ui:
+			ui.set_requests_badge(now_new)
+			if now_new > before and before >= 0 and req_t > 0: ui.toast("New request from %s: press Requests at the top." % str(inbox[0].from_owner), 8.0)
+			if ui.cur == "__req": ui.open_requests())
+
+## A popup when someone answers one of my requests (only once per answer).
+func _answers() -> void:
+	var path := "user://request_answers.json"
+	var first := not FileAccess.file_exists(path)
+	var seen := {}
+	if not first:
+		var j = JSON.parse_string(FileAccess.get_file_as_string(path))
+		if j is Dictionary: seen = j
+	var changed := false
+	for r in sent:
+		var id := str(r.get("id", "")); var st := str(r.get("status", "new"))
+		if id == "" or seen.get(id, "new") == st: continue
+		seen[id] = st; changed = true
+		if not first and ui: ui.show_answer(r)
+	if changed or first:
+		var f := FileAccess.open(path, FileAccess.WRITE)
+		if f: f.store_string(JSON.stringify(seen))
 
 ## Drag and drop: only buildings and objects of my own city.
 func can_move(key: String) -> bool:
