@@ -347,7 +347,7 @@ func _guest(g: Node3D, b: Dictionary, c: Color, cc: Color) -> float:
 	var md = b.data.get("model") if b.get("data") is Dictionary else null
 	if md is Dictionary:
 		# the city's own model of it: exactly as its owner (or their Claude) made it
-		var r := CityModel.build(g, md, self, b.get("budget", {"verts": 100000, "lights": 4}))
+		var r := CityModel.build(g, md, self, b.get("budget", {"verts": 100000, "lights": 4}), int(b.get("rules", 2)))
 		if r.ok:
 			b["anims"] = r.anims
 			return r.top

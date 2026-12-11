@@ -39,7 +39,8 @@ Read my city first: the page, app or files where my city of apps is drawn — it
 
 Write ONE JSON file, exactly in this format:
 {
-  "agentropolis_city": 2,
+  "agentropolis_city": 3,
+  "model_rules": 2,
   "name": "My city's name (max 40 characters)",
   "owner": "My first name",
   "color": "#rrggbb  (the colour of my border on the map)",

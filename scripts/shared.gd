@@ -150,7 +150,8 @@ func _process(dt: float) -> void:
 		req_t -= dt
 		if req_t <= 0: req_t = 60.0; load_requests()
 	for tr in traffics.values(): tr.step(dt)
-	for a in anims_of.values(): CityModel.step(a, clock)
+	var now := fmod(Time.get_unix_time_from_system(), 86400.0)
+	for a in anims_of.values(): CityModel.step(a, now)
 	if mock != "": return
 	poll_t -= dt
 	if poll_t <= 0:
@@ -462,7 +463,7 @@ func _draw_city(c: Dictionary) -> void:
 			"sign": "", "parent": "", "conn": 0, "arch": str(d.arch), "guest": true, "auto": false, "handsOff": false, "link": "", "match": "", "labelY": 0, "top": 10.0,
 			"city_id": c.id, "city_slot": slot, "city_name": str(c.name), "owner": str(c.owner_name), "local": str(d.key), "category": str(d.category),
 			"url": str(d.get("url", "")), "download": str(d.get("download", "")), "repo": str(d.get("repo", "")), "shared_with": c.shared.get(str(d.key), []), "data": d,
-			"decor": decor, "rot": float(d.get("rot", 0)), "budget": budget}
+			"decor": decor, "rot": float(d.get("rot", 0)), "budget": budget, "rules": int(ex.get("model_rules", 1))}
 		if bool(d.get("lot", true)) and not decor:
 			Geo.quad_at(pads, Vector2(b.x, b.z), b.pad[0], b.pad[1], 0.04); npads += 1
 		main.add_building(b)
@@ -480,6 +481,8 @@ func _draw_city(c: Dictionary) -> void:
 		tr.rng.seed = 100 + slot
 		tr.build(mini(tr_roads.size(), 10 if mobile else 28), mini(tr_roads.size() * 2, 16 if mobile else 50))
 		traffics[c.id] = tr
+	if int(ex.get("model_rules", 1)) > 2:
+		var up := Geo.label("UPDATE AGENTROPOLIS TO SEE THIS CITY AS ITS OWNER MADE IT", Color("#ffd84a"), 40, 10); up.pixel_size = 0.0008; up.position = Vector3(ctr.x, 30, ctr.y); G.add_child(up)
 	# an empty plot says what to do
 	if c.buildings.is_empty():
 		var own := str(c.id) == str(me.get("id", ""))
@@ -880,6 +883,8 @@ func parse_city_file(txt: String) -> Dictionary:
 	var ex := {}
 	for k in ["ground", "areas", "trees"]:
 		if j.has(k): ex[k] = j[k]
+	# which way its models are read: files from the current prompt say so; older files keep the old way
+	ex["model_rules"] = clampi(int(j.get("model_rules", 2 if int(j.get("agentropolis_city", 1)) >= 3 else 1)), 1, 2)
 	return {"name": str(j.get("name", "")), "owner": str(j.get("owner", "")), "color": str(j.get("color", "")), "buildings": bl, "shared": shared, "links": ls, "roads": j.get("roads", []), "extras": ex}
 
 func import_city(txt: String) -> void:
@@ -907,7 +912,7 @@ func export_city() -> String:
 		x["shared_with"] = c.shared.get(str(d.key), [])
 		bl.append(x)
 	var ex: Dictionary = c.get("extras", {})
-	return JSON.stringify({"agentropolis_city": 2, "name": c.name, "owner": c.owner_name, "color": c.color, "ground": ex.get("ground", "grass"),
+	return JSON.stringify({"agentropolis_city": 3, "model_rules": int(ex.get("model_rules", 1)), "name": c.name, "owner": c.owner_name, "color": c.color, "ground": ex.get("ground", "grass"),
 		"areas": ex.get("areas", []), "trees": ex.get("trees", []), "buildings": bl, "roads": c.roads, "links": city_links.get(c.id, [])}, "  ")
 
 # ---------- clicks on the map while editing ----------
@@ -971,7 +976,7 @@ func prompt_full() -> String:
 func change_prompt(request: String) -> String:
 	var fmt := PROMPT.substr(PROMPT.find("Write ONE JSON file"))
 	fmt = fmt.substr(0, fmt.find("Give me the file"))
-	return "I have a city of apps on the Agentropolis shared map (https://github.com/Raidex81/agentropolis). Change it as I ask below and give me back the WHOLE file my-city.json, changed, to download.\n\nWhat I want changed:\n\"\"\"\n%s\n\"\"\"\n\nKeep everything I did not ask to change exactly as it is: the same keys, places, names, texts and connections (others may have connected their buildings to mine by key). New buildings get new keys; put them in free spots inside my plot, not on a street.\n\nMy city file now:\n```json\n%s\n```\n\nThe format and its rules:\n%s\nGive me the file to download and check it is valid JSON. Then say in one or two lines what changed, and remind me: copy all its text and press My city › Paste a city file in Agentropolis.%s" % [request, export_city(), fmt, others_list()]
+	return "I have a city of apps on the Agentropolis shared map (https://github.com/Raidex81/agentropolis). Change it as I ask below and give me back the WHOLE file my-city.json, changed, to download.\n\nWhat I want changed:\n\"\"\"\n%s\n\"\"\"\n\nKeep everything I did not ask to change exactly as it is: the same keys, places, names, texts, connections and \"model_rules\" (others may have connected their buildings to mine by key). If \"model_rules\" is 1, the existing models are already right as they are: write any new or changed parts the same way the existing ones are written (rotations in Y, X, Z order, a torus lies flat, mesh triangles clockwise). New buildings get new keys; put them in free spots inside my plot, not on a street.\n\nMy city file now:\n```json\n%s\n```\n\nThe format and its rules:\n%s\nGive me the file to download and check it is valid JSON. Then say in one or two lines what changed, and remind me: copy all its text and press My city › Paste a city file in Agentropolis.%s" % [request, export_city(), fmt, others_list()]
 
 const PROMPT := """I want to put my city of apps into Agentropolis, a shared map where friends' cities sit next to each other (https://github.com/Raidex81/agentropolis). Make me the file my-city.json that Agentropolis imports. I have full freedom: every building and object can look exactly the way I want, and the streets and the land can have any shape.
 
@@ -979,7 +984,8 @@ Read my city first: the page, app or files where my city of apps is drawn — it
 
 Write ONE JSON file, exactly in this format:
 {
-  "agentropolis_city": 2,
+  "agentropolis_city": 3,
+  "model_rules": 2,
   "name": "My city's name (max 40 characters)",
   "owner": "My first name",
   "color": "#rrggbb  (the colour of my border on the map)",
