@@ -48,8 +48,9 @@ func _ground() -> void:
 	for span in [[X0, RIVER_X - RG], [RIVER_X + RG, X1]]:
 		var w: float = span[1] - span[0]
 		Geo.add(root, Geo.box(w, 2, HALF * 2 + 8), Geo.ground(0), Vector3((span[0] + span[1]) / 2.0, -1, 0), Vector3.ZERO, false)
-	var outer := PlaneMesh.new(); outer.size = Vector2(3000, 3000)
-	Geo.add(root, outer, Geo.mat(0x1a1d17, 0, 1), Vector3(0, -0.6, 0), Vector3.ZERO, false)
+	# grass all the way to the horizon, under every city and between them
+	var outer := PlaneMesh.new(); outer.size = Vector2(8000, 8000)
+	Geo.add(root, outer, Geo.ground(0), Vector3(0, -0.6, 0), Vector3.ZERO, false)
 
 func _pads() -> void:
 	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)

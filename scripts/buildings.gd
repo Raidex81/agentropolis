@@ -343,6 +343,14 @@ func prune() -> void:
 
 ## A building of a friend's city: drawn in this city's own style, with the look its owner picked.
 func _guest(g: Node3D, b: Dictionary, c: Color, cc: Color) -> float:
+	g.rotation.y = deg_to_rad(float(b.get("rot", 0.0)))
+	var md = b.data.get("model") if b.get("data") is Dictionary else null
+	if md is Dictionary:
+		# the city's own model of it: exactly as its owner (or their Claude) made it
+		var r := CityModel.build(g, md, self, b.get("budget", {"verts": 100000, "lights": 4}))
+		if r.ok:
+			b["anims"] = r.anims
+			return r.top
 	var w: float = b.pad[0]; var d: float = b.pad[1]; var h := float(b.h)
 	var s := clampf(minf(w, d) * 0.62, 4.0, 22.0)
 	var tint := c.lerp(Color("#8d9aa8"), 0.35)

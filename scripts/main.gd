@@ -210,7 +210,7 @@ func _apply_focus() -> void:
 	RenderingServer.global_shader_parameter_set("focus_on", 1.0 if on else 0.0)
 	for b in data.buildings:
 		for m in b.mats: m.set_shader_parameter("focused", 1.0 if lit.has(b.key) else 0.0)
-		labels[b.key].modulate.a = 1.0 if (not on or lit.has(b.key)) else 0.25
+		if labels.has(b.key): labels[b.key].modulate.a = 1.0 if (not on or lit.has(b.key)) else 0.25
 	for m in bld.filler_mats: m.set_shader_parameter("focused", 0.0)
 
 # ---------- friends' cities (see shared.gd) ----------
@@ -218,6 +218,7 @@ func add_building(b: Dictionary) -> void:
 	idx[b.key] = b; data.buildings.append(b)
 	var r := bld.build(b)
 	b.top = r.top; b["node"] = r.node; b["mats"] = r.mats; b["cat"] = r.cat
+	if b.get("decor", false): return   # trees, statues, fountains...: no name floating above them
 	_label(b)
 	_info_disc(b)
 	b["disc"] = info_discs[-1]
@@ -297,6 +298,7 @@ func _ray_pick(pos: Vector2) -> String:
 	var best := ""; var bd := INF
 	for b in data.buildings:
 		if b.get("hidden", false): continue
+		if b.get("decor", false) and not (shared and shared.can_edit(b)): continue
 		var w: float = b.pad[0] * 0.8; var d: float = b.pad[1] * 0.8
 		if b.key == "aeroporto": w = 50; d = 84
 		var box := AABB(Vector3(b.x - w / 2, b.y0, b.z - d / 2), Vector3(w, float(b.top) + 1.0, d))
@@ -306,7 +308,48 @@ func _ray_pick(pos: Vector2) -> String:
 			if dd < bd: bd = dd; best = b.key
 	return best
 
+# ---------- drag and drop: your own buildings and objects ----------
+var drag_key := ""
+var drag_on := false
+var drag_t := 0.0
+var drag_from := Vector2()
+
+func _drag_to(pos: Vector2) -> void:
+	var b: Dictionary = idx.get(drag_key, {})
+	if b.is_empty(): return
+	var p := shared.clamp_to_my_plot(_ground_point(pos))
+	if p == Vector2.INF: return
+	b.x = p.x; b.z = p.y
+	if is_instance_valid(b.node): b.node.position = Vector3(p.x, b.node.position.y, p.y)
+	if labels.has(drag_key): labels[drag_key].position = Vector3(p.x, labels[drag_key].position.y, p.y)
+
+func _drag_end() -> void:
+	var k := drag_key
+	drag_key = ""; drag_on = false; rig.locked = false
+	if k != "" and idx.has(k): shared.dropped(idx[k])
+
 func _unhandled_input(e: InputEvent) -> void:
+	if e is InputEventKey and e.pressed and e.keycode == KEY_R and drag_on and idx.has(drag_key):
+		var b: Dictionary = idx[drag_key]
+		if is_instance_valid(b.node): b.node.rotation.y += PI / 12.0
+		return
+	if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT and shared:
+		if e.pressed:
+			var k0 := _ray_pick(e.position)
+			if shared.mode == "" and shared.can_move(k0):
+				drag_key = k0; drag_t = 0.0; drag_from = e.position; drag_on = false
+				if not mobile: rig.locked = true   # on a computer: press on your building and drag it
+		elif drag_on:
+			_drag_end(); return
+		else:
+			drag_key = ""; rig.locked = false
+	elif e is InputEventMouseMotion and drag_key != "":
+		if not drag_on and e.position.distance_to(drag_from) > 6:
+			if mobile and drag_t < 0.35: drag_key = ""   # a quick swipe moves the map; hold first to lift a building
+			else:
+				drag_on = true; rig.locked = true
+				ui.toast("Drop it where you want it, inside your city" + ("" if mobile else " (R turns it)") + ".", 4.0)
+		if drag_on: _drag_to(e.position)
 	if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
 		if e.pressed: press_pos = e.position
 		elif press_pos.distance_to(e.position) < 6:
@@ -581,6 +624,7 @@ func _shots(dt: float) -> void:
 			if a == "--upd": ui.show_update("1.1.3")
 			if a.begins_with("--open="): open(a.substr(7))
 			if a == "--city": ui.open_city()
+			if a == "--edit": ui.edit_btn.button_pressed = true
 			if a == "--busy": _on_agents([{"task_id": "t1", "building": "riftgate-deals", "kind": "bug", "state": "working", "updated_at": "2026-12-11T13:00"}, {"task_id": "t2", "building": "yliop", "kind": "request", "state": "working", "updated_at": "2026-12-11T13:00"}])
 		if _shot == "": _shot = "-"
 	if _shot != "-":
@@ -593,6 +637,10 @@ func _shots(dt: float) -> void:
 # ---------- every frame ----------
 func _process(dt: float) -> void:
 	t += dt
+	if drag_key != "" and not drag_on:
+		drag_t += dt
+		if mobile and drag_t >= 0.35 and not rig.locked:
+			rig.locked = true; ui.toast("Now move it, and lift your finger where it should stand.", 3.0)
 	_shots(dt)
 	traffic.step(dt)
 	links.step(dt)

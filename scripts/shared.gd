@@ -44,6 +44,8 @@ var mock := ""
 var traffics := {}        # id -> Traffic of that city (its own cars and people)
 var anchors: Array = []   # "city-<slot>" points in the index, where shared-project connections start
 var moved := {}           # capital key -> the same project in a friend's city
+var cache := {}           # id -> the full city, as last downloaded
+var anims_of := {}        # id -> moving parts of that city's models
 
 static var _order: Array = []
 
@@ -72,17 +74,52 @@ static func center_of(slot: int) -> Vector2:
 	var c := cell_of(slot); var xr := _xr(c.x)
 	return Vector2(-48.0 if c.x == 0 else (xr.x + xr.y) / 2.0, c.y * 400.0)
 
-## A city's plot: its whole grid cell (400 × 400 m; 600 m wide north and south of the capital).
+## A plot of land: always 400 × 400 m (the capital is bigger). Grass fills the space between.
 static func rect_of(slot: int) -> Rect2:
 	if slot == 0: return CAP
-	var c := cell_of(slot); var xr := _xr(c.x)
-	return Rect2(xr.x, c.y * 400.0 - 200.0, xr.y - xr.x, 400.0)
+	return Rect2(center_of(slot) - Vector2(200, 200), Vector2(400, 400))
+
+## Every plot of a city: its first one and the land it added.
+static func plots_of(c: Dictionary) -> Array:
+	var out: Array = [int(c.slot)]
+	for s in c.get("lands", []):
+		if int(s) > 0 and int(s) < cells().size() and not out.has(int(s)): out.append(int(s))
+	return out
+
+func owner_of_slot(slot: int) -> String:
+	for id in cities:
+		if plots_of(cities[id]).has(slot): return id
+	return ""
+
+## Free plots next to my land that my city could add (up to 4 plots in all).
+func free_next_to_mine() -> Array:
+	var c := my_city()
+	if c.is_empty() or plots_of(c).size() >= 4: return []
+	var taken := {}
+	for id in cities:
+		for s in plots_of(cities[id]): taken[s] = true
+	var out: Array = []
+	for s in plots_of(c):
+		for dv in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			var nb: Vector2i = cell_of(s) + dv
+			var ns := cells().find(nb)
+			if ns < 1 or ns > 48 or taken.has(ns) or out.has(ns): continue
+			out.append(ns)
+	return out
+
+static func direction(from_slot: int, to_slot: int) -> String:
+	var d := cell_of(to_slot) - cell_of(from_slot)
+	var ns := "north" if d.y < 0 else ("south" if d.y > 0 else "")
+	var ew := "west" if d.x < 0 else ("east" if d.x > 0 else "")
+	return (ns + ("-" if ns != "" and ew != "" else "") + ew) if ns + ew != "" else "here"
 
 func slot_at(p: Vector2) -> int:
 	for id in cities:
-		var s: int = cities[id].slot
-		if rect_of(s).has_point(p): return s
+		for s in plots_of(cities[id]):
+			if rect_of(s).has_point(p): return s
 	return -1
+
+var edit_on := false   # changes to the map only while the Edit button is on
 
 # ---------- start ----------
 func _init(m: Node3D) -> void:
@@ -102,8 +139,11 @@ func _ready() -> void:
 					if int(c.slot) == int(a.substr(10)): me = {"id": c.id, "key": "x".repeat(48), "slot": int(c.slot)}
 		if j is Dictionary: _apply(j.cities, j.buildings, j.links); status = {"founder_open": "--founder" in OS.get_cmdline_user_args(), "cities": j.cities.size()}
 
+var clock := 0.0
 func _process(dt: float) -> void:
+	clock += dt
 	for tr in traffics.values(): tr.step(dt)
+	for a in anims_of.values(): CityModel.step(a, clock)
 	if mock != "": return
 	poll_t -= dt
 	if poll_t <= 0:
@@ -146,31 +186,63 @@ func refresh_now() -> void:
 	poll_t = 0.0
 
 func _fetch() -> void:
-	_fetch_json("ag_cities?select=id,slot,name,owner_name,color,roads,updated_at&order=slot", func(cs):
+	# a light check first; only the cities that changed are downloaded again
+	_fetch_json("ag_cities?select=id,slot,lands,name,owner_name,color,updated_at&order=slot", func(cs):
 		if not (cs is Array): online = false; return
 		online = true
-		_fetch_json("ag_buildings?select=city_id,key,data,shared_with&limit=20000", func(bs):
-			if not (bs is Array): return
-			_fetch_json("ag_links?select=city_id,a,b,type,note&limit=40000", func(ls):
-				if ls is Array: _apply(cs, bs, ls))))
+		var want: Array = []
+		var keep := {}
+		for c in cs:
+			if not (c is Dictionary) or int(c.get("slot", -1)) < 0 or int(c.slot) >= cells().size(): continue
+			var id := str(c.id); keep[id] = c
+			if not cache.has(id) or str(cache[id].updated_at) != str(c.updated_at): want.append(id)
+		var gone := false
+		for id in cache.keys():
+			if not keep.has(id): cache.erase(id); gone = true
+		if want.is_empty():
+			if gone: _publish()
+			return
+		var ids := ",".join(want)
+		_fetch_json("ag_cities?select=id,roads,extras&id=in.(%s)" % ids, func(full):
+			_fetch_json("ag_buildings?select=city_id,key,data,shared_with&city_id=in.(%s)&limit=20000" % ids, func(bs):
+				_fetch_json("ag_links?select=city_id,a,b,type,note&city_id=in.(%s)&limit=40000" % ids, func(ls):
+					if not (full is Array and bs is Array and ls is Array): return
+					var light: Array = []
+					for id in want: light.append(keep[id])
+					_take(light, full, bs, ls)
+					_publish()))))
 
-func _apply(cs: Array, bs: Array, ls: Array) -> void:
-	var fresh := {}
-	for c in cs:
-		if not (c is Dictionary) or int(c.get("slot", -1)) < 0 or int(c.slot) >= cells().size(): continue
-		c["buildings"] = []; c["shared"] = {}
-		fresh[str(c.id)] = c
+## Puts downloaded cities into the cache.
+func _take(cs: Array, full: Array, bs: Array, ls: Array) -> void:
+	for c0 in cs:
+		var c: Dictionary = c0.duplicate()
+		c["roads"] = []; c["extras"] = {}; c["buildings"] = []; c["shared"] = {}; c["links"] = []
+		cache[str(c.id)] = c
+	for f in full:
+		var id := str(f.get("id", ""))
+		if not cache.has(id): continue
+		if f.get("roads") is Array: cache[id].roads = f.roads
+		if f.get("extras") is Dictionary: cache[id].extras = f.extras
 	for b in bs:
 		var id := str(b.get("city_id", ""))
-		if not fresh.has(id) or not (b.get("data") is Dictionary): continue
-		fresh[id].buildings.append(b.data)
-		fresh[id].shared[str(b.key)] = b.get("shared_with", []) if b.get("shared_with") is Array else []
-	var fl := {}
+		if not cache.has(id) or not (b.get("data") is Dictionary): continue
+		cache[id].buildings.append(b.data)
+		cache[id].shared[str(b.key)] = b.get("shared_with", []) if b.get("shared_with") is Array else []
 	for l in ls:
 		var id := str(l.get("city_id", ""))
-		if fresh.has(id): fl.get_or_add(id, []).append(l)
-	cities = fresh; city_links = fl
+		if cache.has(id): cache[id].links.append(l)
+
+func _publish() -> void:
+	cities = cache
+	if ui and ui.edit_btn: ui.edit_btn.visible = not me.is_empty()
+	city_links = {}
+	for id in cache: city_links[id] = cache[id].links
 	draw()
+
+func _apply(cs: Array, bs: Array, ls: Array) -> void:
+	cache = {}
+	_take(cs, cs, bs, ls)
+	_publish()
 
 # ---------- drawing ----------
 func _city_sig(c: Dictionary) -> String:
@@ -199,7 +271,7 @@ func _undraw(id: String) -> void:
 	for k in keys_of.get(id, []): main.remove_building(k)
 	keys_of.erase(id)
 	if nodes.has(id): nodes[id].free()
-	nodes.erase(id); drawn_sig.erase(id); traffics.erase(id)
+	nodes.erase(id); drawn_sig.erase(id); traffics.erase(id); anims_of.erase(id)
 	main.bld.prune()
 
 func gkey(slot: int, key: String) -> String:
@@ -213,26 +285,33 @@ func _end_key(city: Dictionary, e: String) -> String:
 		return ""
 	return gkey(int(city.slot), e)
 
+## A city's streets in world space: [{pts: [Vector2], w: width, path: bool}].
 func _roads_of(c: Dictionary) -> Array:
 	var out: Array = []
 	var ctr := center_of(int(c.slot))
 	for r in c.roads:
+		if not (r is Dictionary): continue
 		var pts: Array = []
-		for p in r.get("pts", []): pts.append(ctr + Vector2(float(p[0]), float(p[1])))
-		if pts.size() >= 2: out.append(pts)
+		for p in r.get("pts", []):
+			if p is Array and p.size() >= 2: pts.append(ctr + Vector2(float(p[0]), float(p[1])))
+		if pts.size() >= 2: out.append({"pts": pts, "w": clampf(float(r.get("width", RW * 2)), 1.0, 30.0), "path": str(r.get("kind", "road")) == "path"})
 	if out.is_empty():
 		# no streets given: a street every 48 m, like the capital's, kept off the buildings
 		var pads: Array = []
-		for b in c.buildings: pads.append(Rect2(ctr + Vector2(float(b.x) - float(b.w) / 2 - 2.5, float(b.z) - float(b.d) / 2 - 2.5), Vector2(float(b.w) + 5, float(b.d) + 5)))
+		for b in c.buildings:
+			if str(b.get("category", "")) == "decor": continue
+			pads.append(Rect2(ctr + Vector2(float(b.x) - float(b.w) / 2 - 2.5, float(b.z) - float(b.d) / 2 - 2.5), Vector2(float(b.w) + 5, float(b.d) + 5)))
 		var lines := range(-168, 169, 48)
-		for a in lines:
-			for k in range(lines.size() - 1):
-				for seg in [[Vector2(a, lines[k]), Vector2(a, lines[k + 1])], [Vector2(lines[k], a), Vector2(lines[k + 1], a)]]:
-					var p0: Vector2 = ctr + seg[0]; var p1: Vector2 = ctr + seg[1]
-					var hit := false
-					for pr in pads:
-						if _seg_hits(p0, p1, pr): hit = true; break
-					if not hit: out.append([p0, p1])
+		for ps in plots_of(c):
+			var pc := center_of(ps)
+			for a in lines:
+				for k in range(lines.size() - 1):
+					for seg in [[Vector2(a, lines[k]), Vector2(a, lines[k + 1])], [Vector2(lines[k], a), Vector2(lines[k + 1], a)]]:
+						var p0: Vector2 = pc + seg[0]; var p1: Vector2 = pc + seg[1]
+						var hit := false
+						for pr in pads:
+							if _seg_hits(p0, p1, pr): hit = true; break
+						if not hit: out.append({"pts": [p0, p1], "w": RW * 2, "path": false})
 	return out
 
 static func _seg_hits(a: Vector2, b: Vector2, r: Rect2) -> bool:
@@ -244,57 +323,125 @@ static func _seg_hits(a: Vector2, b: Vector2, r: Rect2) -> bool:
 func _traffic_roads(roads: Array) -> Array:
 	var out: Array = []
 	var nk := func(p: Vector2) -> String: return "p:%d:%d" % [roundi(p.x), roundi(p.y)]
-	for pts in roads:
+	for r in roads:
+		if r.path or r.w < 4.5: continue
+		var pts: Array = r.pts
 		for i in range(1, pts.size()):
 			var a: Vector2 = pts[i - 1]; var b: Vector2 = pts[i]
-			if a.distance_to(b) < 4.0: continue
+			if a.distance_to(b) < 1.0: continue
 			out.append({"pts": [[a.x, a.y], [b.x, b.y]], "ends": [nk.call(a), nk.call(b)], "drive": false, "street": "h"})
 	return out
 
 func _nodes_of(roads: Array) -> Array:
 	var out: Array = []
-	for pts in roads:
-		for p in [pts[0], pts[-1]]:
+	for r in roads:
+		if r.path: continue
+		for p in [r.pts[0], r.pts[-1]]:
 			if not out.has(p): out.append(p)
 	return out
+
+const GROUNDS := {"grass": 0, "asphalt": 1, "paving": 2, "concrete": 3, "plaza": 4, "sand": 5, "brick": 7, "plaster": 8, "wood": 10}
+const TREE_TYPES := ["broad", "pine", "cyp", "palm", "birch", "bush"]
+
+func _ground_mat(kind: String) -> Material:
+	if kind == "water": return CityModel.material({"mat": "water"})[1]
+	if kind == "snow": return Geo.mat(0xf2f5f8, 0, 0.9)
+	return Geo.ground(GROUNDS.get(kind, 0))
 
 func _draw_city(c: Dictionary) -> void:
 	var slot: int = c.slot
 	var ctr := center_of(slot)
 	var G := Node3D.new(); G.name = "City%d" % slot; main.add_child(G); nodes[c.id] = G
 	var col := Color.html(c.color) if Color.html_is_valid(str(c.color)) else Color("#5b7fa6")
-	# the ground
-	var pr := rect_of(slot)
-	Geo.add(G, Geo.box(pr.size.x, 2, pr.size.y), Geo.ground(0), Vector3(pr.get_center().x, -1, pr.get_center().y), Vector3.ZERO, false)
-	# streets
+	var ex: Dictionary = c.get("extras", {}) if c.get("extras") is Dictionary else {}
+	# the ground, then the areas the city drew on it (water, plazas, sand...)
+	for ps in plots_of(c):
+		var pr := rect_of(ps)
+		Geo.add(G, Geo.box(pr.size.x, 2, pr.size.y), _ground_mat(str(ex.get("ground", "grass"))), Vector3(pr.get_center().x, -1, pr.get_center().y), Vector3.ZERO, false)
+	var areas = ex.get("areas", [])
+	var by_kind := {}
+	if areas is Array:
+		for a in areas.slice(0, 400):
+			if not (a is Dictionary) or not (a.get("points") is Array): continue
+			var poly := PackedVector2Array()
+			for q in a.points.slice(0, 300):
+				if q is Array and q.size() >= 2: poly.append(ctr + Vector2(clampf(float(q[0]), -200, 200), clampf(float(q[1]), -200, 200)))
+			if poly.size() < 3: continue
+			var tri := Geometry2D.triangulate_polygon(poly)
+			var kind := str(a.get("type", "grass"))
+			if not by_kind.has(kind):
+				var st0 := SurfaceTool.new(); st0.begin(Mesh.PRIMITIVE_TRIANGLES); by_kind[kind] = st0
+			var st: SurfaceTool = by_kind[kind]
+			var y := 0.02 if kind == "water" else 0.035
+			for i in range(0, tri.size(), 3):
+				for j in [0, 2, 1]:
+					var v: Vector2 = poly[tri[i + j]]
+					st.set_normal(Vector3.UP); st.set_uv(v); st.add_vertex(Vector3(v.x, y, v.y))
+	for kind in by_kind:
+		var m: Material = _ground_mat(kind)
+		if m is StandardMaterial3D: m = (m as StandardMaterial3D).duplicate(); (m as StandardMaterial3D).cull_mode = BaseMaterial3D.CULL_DISABLED
+		Geo.add(G, Geo.commit(by_kind[kind]), m, Vector3.ZERO, Vector3.ZERO, false)
+	# trees and flower beds
+	var trees: Array = []; var beds: Array = []
+	var tl = ex.get("trees", [])
+	if tl is Array:
+		for t in tl.slice(0, 4000):
+			if not (t is Dictionary): continue
+			var p := ctr + Vector2(clampf(float(t.get("x", 0)), -200, 200), clampf(float(t.get("z", 0)), -200, 200))
+			var ty := str(t.get("type", ""))
+			if ty == "flowers": beds.append([p.x, p.y, clampf(float(t.get("scale", 1.2)), 0.3, 4)])
+			else: trees.append([p.x, p.y, clampf(float(t.get("scale", 1.0)), 0.2, 4.0), ty if TREE_TYPES.has(ty) else ""])
+	if not trees.is_empty() or not beds.is_empty():
+		var trng := RandomNumberGenerator.new(); trng.seed = 300 + slot
+		Trees.plant(G, trees, beds, trng)
+	# streets (any shape and width) and paths
 	var roads := _roads_of(c)
 	var deck := SurfaceTool.new(); deck.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var pave := SurfaceTool.new(); pave.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var paint := SurfaceTool.new(); paint.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for pts in roads:
+	var n_road := 0; var n_path := 0
+	for r in roads:
+		var pts: Array = r.pts
 		for i in range(1, pts.size()):
-			_street(deck, pave, paint, pts[i - 1], pts[i])
-	for p in _nodes_of(roads): _joint(deck, pave, p)
-	Geo.add(G, Geo.commit(deck), Geo.ground(1), Vector3.ZERO, Vector3.ZERO, false)
-	Geo.add(G, Geo.commit(pave), Geo.ground(2), Vector3.ZERO, Vector3.ZERO, false)
-	Geo.add(G, paint.commit(), Geo.mat(0xdedcd2, 0, 0.6, 0.15, 0x8a8a80), Vector3.ZERO, Vector3.ZERO, false)
-	# the buildings, in this city's style
+			_street(deck, pave, paint, pts[i - 1], pts[i], r.w, r.path)
+		for p in pts: _joint(deck, pave, p, r.w, r.path)
+		if r.path: n_path += 1
+		else: n_road += 1
+	if n_road > 0:
+		Geo.add(G, Geo.commit(deck), Geo.ground(1), Vector3.ZERO, Vector3.ZERO, false)
+		Geo.add(G, paint.commit(), Geo.mat(0xdedcd2, 0, 0.6, 0.15, 0x8a8a80), Vector3.ZERO, Vector3.ZERO, false)
+	if n_road + n_path > 0: Geo.add(G, Geo.commit(pave), Geo.ground(2), Vector3.ZERO, Vector3.ZERO, false)
+	# the buildings and objects, as the city made them
 	var ks: Array = []
+	var anims: Array = []
+	var budget := {"verts": 160000 if OS.has_feature("mobile") else 450000, "lights": 8 if OS.has_feature("mobile") else 24}
 	var pads := SurfaceTool.new(); pads.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var npads := 0
+	var land: Array = []
+	for ps in plots_of(c): land.append(rect_of(ps))
 	for d in c.buildings:
 		var k := gkey(slot, str(d.key))
+		var decor := str(d.get("category", "")) == "decor"
+		var on_land := false
+		for lr in land:
+			if lr.has_point(ctr + Vector2(float(d.x), float(d.z))): on_land = true
+		if not on_land: continue
 		var b := {"key": k, "name": str(d.name), "full": "%s · %s" % [d.name, c.name], "kind": str(d.kind) if str(d.kind) != "" else str(c.name),
 			"desc": str(d.desc), "ctx": "", "x": ctr.x + float(d.x), "z": ctr.y + float(d.z), "y0": 0.0,
 			"color": (str(d.color).substr(1).hex_to_int() if str(d.color).length() == 7 else 0x5b7fa6), "h": float(d.h), "pad": [float(d.w), float(d.d)],
 			"sub": str(d.category) in ["section", "version", "docs"], "sec": false, "plat": "", "docs": false, "ind": false, "portal": false,
 			"sign": "", "parent": "", "conn": 0, "arch": str(d.arch), "guest": true, "auto": false, "handsOff": false, "link": "", "match": "", "labelY": 0, "top": 10.0,
 			"city_id": c.id, "city_slot": slot, "city_name": str(c.name), "owner": str(c.owner_name), "local": str(d.key), "category": str(d.category),
-			"url": str(d.get("url", "")), "download": str(d.get("download", "")), "repo": str(d.get("repo", "")), "shared_with": c.shared.get(str(d.key), []), "data": d}
-		Geo.quad_at(pads, Vector2(b.x, b.z), b.pad[0], b.pad[1], 0.04)
+			"url": str(d.get("url", "")), "download": str(d.get("download", "")), "repo": str(d.get("repo", "")), "shared_with": c.shared.get(str(d.key), []), "data": d,
+			"decor": decor, "rot": float(d.get("rot", 0)), "budget": budget}
+		if bool(d.get("lot", true)) and not decor:
+			Geo.quad_at(pads, Vector2(b.x, b.z), b.pad[0], b.pad[1], 0.04); npads += 1
 		main.add_building(b)
+		anims.append_array(b.get("anims", []))
 		ks.append(k)
-	Geo.add(G, Geo.commit(pads), Geo.ground(3), Vector3.ZERO, Vector3.ZERO, false)
+	if npads > 0: Geo.add(G, Geo.commit(pads), Geo.ground(3), Vector3.ZERO, Vector3.ZERO, false)
 	keys_of[c.id] = ks
+	anims_of[c.id] = anims
 	# life in the streets: its own cars, buses and people
 	var tr_roads := _traffic_roads(roads)
 	if tr_roads.size() >= 2:
@@ -318,25 +465,30 @@ func _draw_city(c: Dictionary) -> void:
 	l.add_child(sub); G.add_child(l)
 
 const RW := 1.6
-func _street(deck: SurfaceTool, pave: SurfaceTool, paint: SurfaceTool, a: Vector2, b: Vector2) -> void:
-	Geo.strip(deck, a, b, RW * 2, 0.12)
+func _street(deck: SurfaceTool, pave: SurfaceTool, paint: SurfaceTool, a: Vector2, b: Vector2, w := RW * 2, path := false) -> void:
+	if path:
+		Geo.strip(pave, a, b, w, 0.1); return
+	Geo.strip(deck, a, b, w, 0.12)
 	var d := (b - a).normalized(); var n := Vector2(-d.y, d.x)
 	for sd in [-1, 1]:
-		Geo.strip(pave, a + n * sd * (RW + 0.78), b + n * sd * (RW + 0.78), 1.36, 0.08)
+		Geo.strip(pave, a + n * sd * (w / 2 + 0.78), b + n * sd * (w / 2 + 0.78), 1.36, 0.08)
 	var L := a.distance_to(b); var t := 5.0
 	while t < L - 5.0:
 		Geo.strip(paint, a + d * t, a + d * (t + 1.4), 0.12, 0.14); t += 4.2
 
-func _joint(deck: SurfaceTool, pave: SurfaceTool, c: Vector2) -> void:
-	Geo.quad_at(deck, c, RW * 2, RW * 2, 0.12)
+func _joint(deck: SurfaceTool, pave: SurfaceTool, c: Vector2, w := RW * 2, path := false) -> void:
+	if path:
+		Geo.quad_at(pave, c, w, w, 0.1); return
+	Geo.quad_at(deck, c, w, w, 0.12)
 	for sx in [-1, 1]:
 		for sz in [-1, 1]:
-			Geo.quad_at(pave, c + Vector2(sx, sz) * (RW + 0.78), 1.36, 1.36, 0.08)
+			Geo.quad_at(pave, c + Vector2(sx, sz) * (w / 2 + 0.78), 1.36, 1.36, 0.08)
 
 # ---------- frontiers, gates and the roads between cities ----------
 func _occupied() -> Dictionary:
-	var occ := {0: {"name": "Capital", "owner_name": "Alfredo", "color": "#7b54d6"}}
-	for id in cities: occ[int(cities[id].slot)] = cities[id]
+	var occ := {0: {"id": "", "name": "Capital", "owner_name": "Alfredo", "color": "#7b54d6"}}
+	for id in cities:
+		for s in plots_of(cities[id]): occ[s] = cities[id]
 	return occ
 
 ## The capital's street ends on one side ("e", "w", "s", "n"): where a road to a neighbour can start.
@@ -380,7 +532,10 @@ func _draw_frontiers() -> void:
 		var line := SurfaceTool.new(); line.begin(Mesh.PRIMITIVE_TRIANGLES)
 		var inset := 2.2
 		var cs := [r.position + Vector2(inset, inset), Vector2(r.end.x - inset, r.position.y + inset), r.end - Vector2(inset, inset), Vector2(r.position.x + inset, r.end.y - inset)]
+		var nbs := [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]
 		for i in range(4):
+			var nb: Vector2i = cell_of(s) + nbs[i]
+			if by_cell.has(nb) and s != 0 and int(by_cell[nb]) != 0 and str(occ[int(by_cell[nb])].get("id", "")) == str(occ[s].get("id", "")): continue
 			var a: Vector2 = cs[i]; var b: Vector2 = cs[(i + 1) % 4]
 			var u := (b - a).normalized()
 			Geo.strip(line, a - u * 1.5, b + u * 1.5, 3.0, 0.06)
@@ -423,7 +578,9 @@ func _bollards(posts: Array) -> void:
 func _gate(sa: int, sb: int, dirv: Vector2i, occ: Dictionary, deck: SurfaceTool, pave: SurfaceTool, paint: SurfaceTool) -> void:
 	var ra := rect_of(sa); var rb := rect_of(sb)
 	var horiz := dirv.x != 0   # cities side by side: the border runs north–south
+	var same := sa != 0 and sb != 0 and str(occ[sa].get("id", "")) == str(occ[sb].get("id", ""))
 	var edge: float = ra.end.x if horiz else ra.end.y
+	var edge_b: float = rb.position.x if horiz else rb.position.y
 	var lo: float = maxf(ra.position.y, rb.position.y) if horiz else maxf(ra.position.x, rb.position.x)
 	var hi: float = minf(ra.end.y, rb.end.y) if horiz else minf(ra.end.x, rb.end.x)
 	var mid := (lo + hi) / 2.0
@@ -445,23 +602,32 @@ func _gate(sa: int, sb: int, dirv: Vector2i, occ: Dictionary, deck: SurfaceTool,
 	else:
 		along = 24.0 + roundf((mid - 24.0) / 48.0) * 48.0
 	var gp := Vector2(edge, along) if horiz else Vector2(along, edge)
-	# the road on each side: from the gate to the nearest street of that city
-	for pair in [[sa, start_a], [sb, start_b]]:
+	var gb := Vector2(edge_b, along) if horiz else Vector2(along, edge_b)
+	if gp.distance_to(gb) > 0.5:
+		_street(deck, pave, paint, gp, gb); _joint(deck, pave, gb)
+	# the road on each side: from the border to the nearest street of that city
+	for pair in [[sa, start_a, gp], [sb, start_b, gb]]:
 		var s: int = pair[0]; var from: Vector2 = pair[1]
+		var gp2: Vector2 = pair[2]
 		if s == 0:
-			if from != Vector2.INF: _street(deck, pave, paint, from, gp); _joint(deck, pave, from)
+			if from != Vector2.INF: _street(deck, pave, paint, from, gp2); _joint(deck, pave, from)
 			continue
-		var id := _id_of(s)
+		var id := owner_of_slot(s)
 		if id == "": continue
 		var ns := _nodes_of(_roads_of(cities[id]))
+		var pr2 := rect_of(s)
+		ns = ns.filter(func(q): return pr2.has_point(q))
 		if ns.is_empty(): continue
 		var near: Vector2 = ns[0]
 		for p in ns:
-			if p.distance_to(gp) < near.distance_to(gp): near = p
-		var corner := Vector2(near.x, gp.y) if horiz else Vector2(gp.x, near.y)
-		if corner.distance_to(gp) > 0.5: _street(deck, pave, paint, gp, corner)
-		if corner.distance_to(near) > 0.5: _street(deck, pave, paint, corner, near); _joint(deck, pave, corner)
+			if p.distance_to(gp2) < near.distance_to(gp2): near = p
+		var corner := Vector2(near.x, gp2.y) if horiz else Vector2(gp2.x, near.y)
+		if corner.distance_to(gp2) > 0.5: _street(deck, pave, paint, gp2, corner)
+		if corner.distance_to(near) > 0.5:
+			_street(deck, pave, paint, corner, near); _joint(deck, pave, corner)
 	_joint(deck, pave, gp)
+	if same: return   # two plots of the same city: just the road, no gate
+	gp = (gp + gb) / 2.0
 	# the gate: two pillars and a beam, with the name of the city you are entering on each face
 	var ca := Color.html(str(occ[sa].color)) if Color.html_is_valid(str(occ[sa].color)) else Color.WHITE
 	var cb := Color.html(str(occ[sb].color)) if Color.html_is_valid(str(occ[sb].color)) else Color.WHITE
@@ -481,9 +647,7 @@ func _gate(sa: int, sb: int, dirv: Vector2i, occ: Dictionary, deck: SurfaceTool,
 		g.add_child(l)
 
 func _id_of(slot: int) -> String:
-	for id in cities:
-		if int(cities[id].slot) == slot: return id
-	return ""
+	return owner_of_slot(slot)
 
 func _find_moved() -> void:
 	moved = {}
@@ -557,8 +721,43 @@ func can_edit(b: Dictionary) -> bool:
 	if me.is_empty() or not b.has("city_id"): return false
 	return str(b.city_id) == str(me.id) or (b.shared_with as Array).has(str(me.id))
 
+## Drag and drop: only buildings and objects of my own city.
+func can_move(key: String) -> bool:
+	if key == "" or me.is_empty() or not edit_on: return false
+	var b: Dictionary = main.idx.get(key, {})
+	return b.has("city_id") and str(b.city_id) == str(me.id)
+
+func clamp_to_my_plot(p: Vector2) -> Vector2:
+	var c := my_city()
+	if p == Vector2.INF or c.is_empty(): return Vector2.INF
+	var best := Vector2.INF
+	for s in plots_of(c):
+		var r := rect_of(s).grow(-4)
+		var q := Vector2(clampf(p.x, r.position.x, r.end.x), clampf(p.y, r.position.y, r.end.y))
+		if best == Vector2.INF or q.distance_to(p) < best.distance_to(p): best = q
+	return best
+
+func on_my_land(p: Vector2) -> bool:
+	var c := my_city()
+	if c.is_empty() or p == Vector2.INF: return false
+	for s in plots_of(c):
+		if rect_of(s).grow(-4).has_point(p): return true
+	return false
+
+func dropped(b: Dictionary) -> void:
+	var c := my_city()
+	if c.is_empty(): return
+	var ctr := center_of(int(c.slot))
+	for d in c.buildings:
+		if str(d.key) == str(b.local):
+			d.x = snappedf(b.x - ctr.x, 0.1); d.z = snappedf(b.z - ctr.y, 0.1)
+			if is_instance_valid(b.node): d["rot"] = snappedf(fposmod(rad_to_deg(b.node.rotation.y) + 180.0, 360.0) - 180.0, 1.0)
+	put_mine(func(ok):
+		if ok: ui.toast("Moved.", 2.0))
+
 func save_key(j: Dictionary) -> void:
 	me = {"id": str(j.id), "key": str(j.key), "slot": int(j.slot)}
+	if ui and ui.edit_btn: ui.edit_btn.visible = true
 	var f := FileAccess.open(KEY_FILE, FileAccess.WRITE)
 	f.store_string(JSON.stringify(me))
 
@@ -573,7 +772,7 @@ func put_mine(cb := Callable()) -> void:
 		var x: Dictionary = d.duplicate()
 		x["shared_with"] = c.shared.get(str(d.key), [])
 		bl.append(x)
-	var payload := {"name": c.name, "owner": c.owner_name, "color": c.color, "roads": c.get("roads_in", c.roads), "buildings": bl, "links": city_links.get(c.id, [])}
+	var payload := {"name": c.name, "owner": c.owner_name, "color": c.color, "roads": c.get("roads_in", c.roads), "extras": c.get("extras", {}), "buildings": bl, "links": city_links.get(c.id, [])}
 	rpc_call("ag_put_city", {"p_city": me.id, "p_key": me.key, "p_city_data": payload}, func(ok, r):
 		busy_put = false
 		if not ok: ui.toast("Not saved: " + str(r), 8.0)
@@ -617,7 +816,10 @@ func parse_city_file(txt: String) -> Dictionary:
 			if id == "": continue
 			b = id + "/" + p[1]
 		ls.append({"a": str(l.get("a", "")), "b": b, "type": str(l.get("type", "apps")), "note": str(l.get("note", ""))})
-	return {"name": str(j.get("name", "")), "owner": str(j.get("owner", "")), "color": str(j.get("color", "")), "buildings": bl, "shared": shared, "links": ls, "roads": j.get("roads", [])}
+	var ex := {}
+	for k in ["ground", "areas", "trees"]:
+		if j.has(k): ex[k] = j[k]
+	return {"name": str(j.get("name", "")), "owner": str(j.get("owner", "")), "color": str(j.get("color", "")), "buildings": bl, "shared": shared, "links": ls, "roads": j.get("roads", []), "extras": ex}
 
 func import_city(txt: String) -> void:
 	var p := parse_city_file(txt)
@@ -627,7 +829,7 @@ func import_city(txt: String) -> void:
 	if p.name != "": c.name = p.name
 	if p.owner != "": c.owner_name = p.owner
 	if Color.html_is_valid(p.color): c.color = p.color
-	c.buildings = p.buildings; c.shared = p.shared; c["roads_in"] = p.roads if p.roads is Array else []
+	c.buildings = p.buildings; c.shared = p.shared; c["roads_in"] = p.roads if p.roads is Array else []; c["extras"] = p.extras
 	city_links[c.id] = p.links
 	ui.toast("Uploading your city…", 4.0)
 	put_mine(func(ok):
@@ -643,7 +845,9 @@ func export_city() -> String:
 		var x: Dictionary = d.duplicate()
 		x["shared_with"] = c.shared.get(str(d.key), [])
 		bl.append(x)
-	return JSON.stringify({"agentropolis_city": 1, "name": c.name, "owner": c.owner_name, "color": c.color, "buildings": bl, "roads": c.roads, "links": city_links.get(c.id, [])}, "  ")
+	var ex: Dictionary = c.get("extras", {})
+	return JSON.stringify({"agentropolis_city": 2, "name": c.name, "owner": c.owner_name, "color": c.color, "ground": ex.get("ground", "grass"),
+		"areas": ex.get("areas", []), "trees": ex.get("trees", []), "buildings": bl, "roads": c.roads, "links": city_links.get(c.id, [])}, "  ")
 
 # ---------- clicks on the map while editing ----------
 func map_click(p: Vector2, picked: String) -> void:
@@ -665,8 +869,8 @@ func map_click(p: Vector2, picked: String) -> void:
 			put_mine(func(ok):
 				if ok: ui.toast("Connected.", 3.0)))
 		return
-	if absf(loc.x) > USABLE or absf(loc.y) > USABLE:
-		ui.toast("That is outside your city. Click inside your own plot (inside its coloured border).", 5.0); return
+	if not on_my_land(p):
+		ui.toast("That is outside your city. Click inside your own land (inside its coloured border).", 5.0); return
 	if m == "add":
 		var n := 1
 		while _has_key(c, "building-%d" % n): n += 1
@@ -692,27 +896,32 @@ func change_prompt(request: String) -> String:
 	fmt = fmt.substr(0, fmt.find("Give me the file"))
 	return "I have a city of apps on the Agentropolis shared map (https://github.com/Raidex81/agentropolis). Change it as I ask below and give me back the WHOLE file my-city.json, changed, to download.\n\nWhat I want changed:\n\"\"\"\n%s\n\"\"\"\n\nKeep everything I did not ask to change exactly as it is: the same keys, places, names, texts and connections (others may have connected their buildings to mine by key). New buildings get new keys; put them in free spots inside my plot, not on a street.\n\nMy city file now:\n```json\n%s\n```\n\nThe format and its rules:\n%s\nGive me the file to download and check it is valid JSON. Then say in one or two lines what changed, and remind me: copy all its text and press My city › Paste a city file in Agentropolis." % [request, export_city(), fmt]
 
-const PROMPT := """I want to put my city of apps into Agentropolis, a shared map where friends' cities sit next to each other (https://github.com/Raidex81/agentropolis). Make me the file my-city.json that Agentropolis imports.
+const PROMPT := """I want to put my city of apps into Agentropolis, a shared map where friends' cities sit next to each other (https://github.com/Raidex81/agentropolis). Make me the file my-city.json that Agentropolis imports. I have full freedom: every building and object can look exactly the way I want, and the streets and the land can have any shape.
 
-Read my city first: the page, app or files where my city of apps is drawn — its buildings, where they stand, their names and descriptions, the roads, and EVERY connection between them (to my apps' sections and versions, to GitHub, Supabase, outside sources, and to anything of my friends'). If my city is a claude.ai artifact (a page made with Claude), read it with your artifact tools; if it is in a repository or a file, read it there. If you can't find it, ask me where it is.
+Read my city first: the page, app or files where my city of apps is drawn — its buildings (their shapes, colours and animations), where they stand, their names and descriptions, the roads, the landscape, and EVERY connection between them (to my apps' sections and versions, to GitHub, Supabase, outside sources, and to anything of my friends'). If my city is a claude.ai artifact (a page made with Claude), read it with your artifact tools; if it is in a repository or a file, read it there. If you can't find it, ask me where it is.
 
 Write ONE JSON file, exactly in this format:
 {
-  "agentropolis_city": 1,
+  "agentropolis_city": 2,
   "name": "My city's name (max 40 characters)",
   "owner": "My first name",
   "color": "#rrggbb  (the colour of my border on the map)",
+  "ground": "grass | sand | paving | plaza | concrete | asphalt | snow | water  (my land's ground)",
+  "areas": [ { "type": "grass | water | plaza | paving | sand | concrete | asphalt | brick | wood | snow", "points": [[x, z], [x, z], [x, z]] } ],
+  "trees": [ { "x": 0, "z": 0, "type": "broad | pine | cyp | palm | birch | bush | flowers", "scale": 1 } ],
   "buildings": [
     {
       "key": "short-id (lowercase letters, digits, - or _; unique)",
       "name": "Name shown on the map (max 60)",
       "kind": "One line: what it is (max 80)",
       "desc": "What it is and does, for my friends (max 700 characters)",
-      "category": "app | section | version | docs | source | service | project",
-      "arch": "the look, from the list below",
-      "color": "#rrggbb",
-      "x": 0, "z": 0,
+      "category": "app | section | version | docs | source | service | project | decor",
+      "x": 0, "z": 0, "rot": 0,
       "w": 16, "d": 16, "h": 14,
+      "lot": true,
+      "color": "#rrggbb",
+      "arch": "a ready-made look, used only when there is no model (see below)",
+      "model": { "parts": [ … ], "groups": { … } },
       "url": "https://… the app's page (or empty)",
       "download": "https://… where to download it (or empty)",
       "repo": "owner/name on GitHub (or empty)",
@@ -720,23 +929,45 @@ Write ONE JSON file, exactly in this format:
       "shared_with": ["capital"]
     }
   ],
-  "roads": [ { "pts": [[x, z], [x, z]] } ],
+  "roads": [ { "pts": [[x, z], [x, z], …], "width": 7, "kind": "road | path" } ],
   "links": [ { "a": "key", "b": "key, or capital/key for a building in Alfredo's capital", "type": "apps | code | release | data | mail | sec | source | agents | section | platform | docs | promo | fire", "note": "" } ]
 }
 
-Rules:
-- Positions are in metres. Keep my layout (same places relative to each other), scaled to fit inside x and z from -180 to 180. +z is south (the front of the buildings), +x is east. My plot is 400 × 400 m.
-- w and d are the building's lot (4 to 40 m), h its height (2 to 90 m).
-- Roads: export my streets if my city has them (straight segments). If it has none, leave "roads": [] — Agentropolis then draws a street every 48 m (at -168, -120, -72, -24, 24, 72, 120, 168), so put the buildings in the blocks between them (centres at multiples of 48, for example 0, 48, -96) so streets don't run through them.
-- "arch" is only the kind of building; Agentropolis draws it in its own style. Pick what fits what the building does: tower (glass offices), house, mall (a store), gift (giveaways), hub, datacenter (data), cinema (films, videos), broadcast (news, notifications), dome (maps), library (books, documents), post (email, messages), clock (time, schedules), hospital (health), pyramid (games about deserts or history), fortress (games, security), twin (two connected parts), cubes (many small parts), vault (private files, accounts), restaurant (food), factory (making things, builds), silos (farming, storage), slab (plain offices), twist (modern tower).
+The land
+- Metres. +x is east, +z is south (the front of a building faces +z), y is up. My first plot is 400 × 400 m, from -200 to 200 on x and z (keep things inside -195…195). If I add more land in the app, the next plots continue the same coordinates (for example the plot to the east is x 200…600).
+- Keep my layout (same places relative to each other), scaled to fit.
+- "ground", "areas" (water, plazas, sand… as outlines) and "trees" shape the landscape. At most 400 areas and 4000 trees.
+
+Streets
+- Any shape: a curved street is many short straight pieces ("pts" up to 200 points; a circle of 24 points looks round). "width" 1–30 m (cars drive on roads 4.5 m wide or more). "kind": "road" (asphalt, pavements, traffic) or "path" (paving, for people). At most 800 streets.
+- With no streets at all, Agentropolis draws a street every 48 m (at -168, -120, …, 168): then put the buildings between them.
+
+Buildings and objects
+- Everything in my city is a building in the list: apps, services, and also objects (statues, fountains, benches, signs, bridges…) with "category": "decor" (no name floats above them and they can't be clicked by others).
+- x, z: where it stands; rot: turn in degrees; w, d: its lot (1–80 m), h: its height (1–300 m). "lot": false = no grey lot under it.
+- "model" makes it look EXACTLY as I want. If my city's buildings are drawn with code (for example three.js), rebuild each one as a model with the same shapes, sizes, colours, materials and animations. Without a model, "arch" picks a ready-made look: tower, house, mall, gift, hub, datacenter, cinema, broadcast, dome, library, post, clock, hospital, pyramid, fortress, twin, cubes, vault, restaurant, factory, silos, slab, twist.
+
+The model
+- "parts": the pieces, each one:
+  { "shape": "box | cylinder | cone | sphere | hemisphere | torus | capsule | plane | quad | prism | lathe | mesh | tower | text | light",
+    "pos": [x, y, z], "rot": [x, y, z] (degrees), "scale": [x, y, z] or a number,
+    "color": "#rrggbb", "mat": "plain | glass | windows | brick | stone | plaster | metal | wood | concrete | paving | plaza | grass | sand | asphalt | water | light",
+    "emit": 0–8 (glow), "opacity": 0.05–1, "two_sided": true/false, "group": "name of a group (to move together)" }
+  Sizes by shape: box "size": [w, h, d]; cylinder "radius", "radius_top", "height", "sides"; cone "radius", "height"; sphere/hemisphere "radius" ("sides": 5 gives a faceted gem or a die); torus "radius", "tube"; capsule "radius", "height"; plane "size": [w, d] (lying flat); quad "size": [w, h] (standing, facing +z: banners, signs, screens); prism "points": [[x, z], …] (an outline pushed up) and "height"; lathe "profile": [[radius, y], …] (turned around the vertical axis: domes, vases, columns, towers) and "sides"; mesh "vertices": [x, y, z, x, y, z, …] and "triangles": [i, j, k, …] (any shape at all); tower "width", "depth", "height", "style" 0–3, "twist", "taper", "round" (an office tower with lit windows); text "text", "size", "billboard"; light "color", "energy", "range" (a lamp; at most 4 per building).
+  Positions are in the building's own space: (0, 0, 0) is the middle of its lot, on the ground.
+- "groups": parts that move together, each { "pivot": [x, y, z], "parent": "another group (optional)", "rot": [x, y, z], "anim": { "type": "spin | swing | bob | orbit | pulse | blink", "axis": "x | y | z", "speed": …, "amount": …, "radius": …, "phase": … } }.
+  spin: turns all the time ("speed" degrees per second). swing: goes back and forth ("amount" degrees, "speed" swings per second). bob: up and down ("amount" metres). orbit: goes round its pivot ("radius" m, "speed" degrees per second). pulse: grows and shrinks ("amount" 0.1 = 10 %). blink: on and off ("speed" per second). Groups inside groups move together (an arm that swings on a body that bobs on a tower that turns).
+- Limits per building: 4000 parts and 400 KB. A whole city: 3 MB. Keep models reasonable so phones run them smoothly.
+
+Rules
+- Keep EVERY building and EVERY connection my city already has: one building per building, one link per connection (a road of light between two buildings), with the same names. Services such as GitHub, Supabase or an outside data source are buildings too (category service or source), so their connections are kept.
+- Keys: make them from the names (for example "riftgate", "github", "dnd"). If I already have a city in Agentropolis, keep the same keys, so the connections my friends made to my buildings stay.
 - shared_with: for a project I share with someone already on the map, write their city's name, their first name, or "capital" for Alfredo. They can then edit that building's name, text, look and links too.
 - links: "a" is one of my buildings; "b" is one of mine, or another city's building written as "city name/key" (Alfredo's is "capital/key", e.g. capital/riftgate).
 - url and download must start with https://. Never put passwords, tokens, keys, e-mail addresses, home addresses, phone numbers or anything private in the file: everyone on the map can read it.
-- Keep EVERY building and EVERY connection my city already has: one building per building, one link per connection (a road of light between two buildings), with the same names. Services such as GitHub, Supabase or an outside data source are buildings too (category service or source), so their connections are kept.
-- Keys: make them from the names (for example "riftgate", "github", "dnd"). If I already have a city in Agentropolis, keep the same keys, so the connections my friends made to my buildings stay.
-- At most 300 buildings, 400 roads and 800 links. If my city is bigger, keep the main apps, their connections and services first, and tell me what you left out.
+- At most 400 buildings, 800 streets and 1500 links. If my city is bigger, keep the main apps, their connections and services first, and tell me what you left out.
 
-Give me the file to download (my-city.json) and check it is valid JSON. Then list what is in it (how many buildings and connections) and tell me, in short steps:
+Give me the file to download (my-city.json) and check it is valid JSON. Then list what is in it (how many buildings, models and connections) and tell me, in short steps:
 1. Install Agentropolis if I don't have it: https://github.com/Raidex81/agentropolis/releases/latest — on Windows download Agentropolis-Windows.zip, unzip it and run Agentropolis.exe (if Windows SmartScreen warns, press "More info" › "Run anyway"); on Android download Agentropolis.apk on the phone and open it (allow installing apps from the browser when asked). It updates itself after that.
 2. In Agentropolis press "My city", type the invite code my friend gave me, my city's name and my name, and press "Join the map".
-3. Still in "My city", press "Paste a city file" after copying the whole text of my-city.json (or "Import a city file" and pick the file). My city appears on my plot."""
+3. Still in "My city", press "Paste a city file" after copying the whole text of my-city.json (or "Import a city file" and pick the file). My city appears on my land. To move things by hand later, press "Edit" at the top and drag them."""

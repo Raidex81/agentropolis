@@ -32,6 +32,7 @@ var links_btn: Button
 var cur := ""
 var cur_b: Dictionary = {}
 var city_btn: Button
+var edit_btn: Button
 var scale_ui := 1.0
 
 const BG := Color(0.05, 0.08, 0.14, 0.92)
@@ -83,6 +84,13 @@ func setup(m: Node, d: Dictionary, index: Dictionary) -> void:
 	links_btn.toggled.connect(func(on): toggle_links.emit(on))
 	city_btn = _btn("My city"); hb.add_child(city_btn)
 	city_btn.pressed.connect(func(): open_city())
+	edit_btn = _btn("Edit"); edit_btn.toggle_mode = true; edit_btn.visible = false; hb.add_child(edit_btn)
+	edit_btn.tooltip_text = "Change your city: drag buildings, add, change or remove them, add land"
+	edit_btn.toggled.connect(func(on):
+		main.shared.edit_on = on
+		toast("Edit mode: drag your buildings to move them (R turns them), click one to change it. Press Edit again when you are done." if on else "Edit mode off: your city is saved.", 6.0)
+		if cur == "__city": open_city()
+		elif cur != "" and idx.has(cur): open(cur, main._agents_for(cur), main.conns_of(cur)))
 	var night := _btn("Night"); night.toggle_mode = true; hb.add_child(night)
 	night.toggled.connect(func(on): toggle_night.emit(on))
 	update_btn = _btn("Update"); update_btn.visible = false; hb.add_child(update_btn)
@@ -363,7 +371,8 @@ func _open_guest(key: String, b: Dictionary, conns: Array) -> void:
 		if not mine:
 			var sc := _btn("Security check"); sc.size_flags_horizontal = Control.SIZE_EXPAND_FILL; row.add_child(sc)
 			sc.pressed.connect(func(): main.send_guest(b, "", "security", cb.button_pressed))
-		_editor(b)
+		if sh.edit_on: _editor(b)
+		else: d_body.add_child(_lbl("To move or change it, press Edit at the top.", 13, WARM))
 
 	elif not sh.me.is_empty() and int(sh.me.slot) == 0:
 		d_body.add_child(_lbl("Capital", 16, INK, true))
@@ -553,10 +562,13 @@ func open_city() -> void:
 			else:
 				OS.shell_open("https://claude.ai/new"); toast("Your request and your city are copied: paste them in Claude (Ctrl+V), then bring back the file with Paste a city file.", 10.0))
 		d_body.add_child(_lbl("Buildings (%d)" % c.buildings.size(), 16, INK, true))
-		var add := _btn("Add a building"); d_body.add_child(add)
-		add.pressed.connect(func():
-			sh.mode = "add"; toast("Click where the new building should stand, inside your city's border.", 6.0)
-			main.rig.fly_to(Vector3(SharedMap.center_of(slot).x, 0, SharedMap.center_of(slot).y), 330.0))
+		if sh.edit_on:
+			var add := _btn("Add a building"); d_body.add_child(add)
+			add.pressed.connect(func():
+				sh.mode = "add"; toast("Click where the new building should stand, inside your city's border.", 6.0)
+				main.rig.fly_to(Vector3(SharedMap.center_of(slot).x, 0, SharedMap.center_of(slot).y), 330.0))
+		else: d_body.add_child(_lbl("Press Edit at the top to add, move, change or remove buildings and to get more land.", 13, WARM))
+		_land_section(c)
 		for d in c.buildings:
 			var k := sh.gkey(slot, str(d.key))
 			var t := Button.new(); t.flat = true; t.alignment = HORIZONTAL_ALIGNMENT_LEFT; t.text = "· " + str(d.name); t.focus_mode = Control.FOCUS_NONE
@@ -645,3 +657,24 @@ func _write_file(path: String, txt: String) -> void:
 	if f:
 		f.store_string(txt); toast("Saved.", 3.0)
 	else: toast("Could not write there.", 5.0)
+
+func _land_section(c: Dictionary) -> void:
+	var sh: SharedMap = main.shared
+	var plots := SharedMap.plots_of(c)
+	d_body.add_child(_lbl("Land", 16, INK, true))
+	d_body.add_child(_lbl("Your city has %d of 4 plots, each 400 × 400 m. A new plot must touch your land and be free." % plots.size(), 13, MUTE))
+	if not sh.edit_on: return
+	for s in sh.free_next_to_mine():
+		var lb := _btn("Add the plot to the %s" % SharedMap.direction(int(c.slot), s)); d_body.add_child(lb)
+		lb.pressed.connect(func():
+			sh.rpc_call("ag_buy_land", {"p_city": sh.me.id, "p_key": sh.me.key, "p_slot": s}, func(ok, r):
+				if not ok: toast("No land: " + str(r), 6.0); return
+				toast("The new plot is yours: your city now reaches it.", 6.0); sh.refresh_now()
+				main.rig.fly_to(Vector3(SharedMap.center_of(s).x, 0, SharedMap.center_of(s).y), 420.0)))
+	for s in plots:
+		if s == int(c.slot): continue
+		var gb := _btn("Give back the plot to the %s…" % SharedMap.direction(int(c.slot), s)); gb.flat = true; d_body.add_child(gb)
+		gb.pressed.connect(func():
+			if not gb.text.begins_with("Sure?"): gb.text = "Sure? What stands on it is no longer shown"; return
+			sh.rpc_call("ag_drop_land", {"p_city": sh.me.id, "p_key": sh.me.key, "p_slot": s}, func(ok, r):
+				toast("Plot given back." if ok else "Not done: " + str(r), 5.0); sh.refresh_now()))

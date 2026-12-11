@@ -14,6 +14,7 @@ var dragging := 0          # 0 none, 1 pan, 2 rotate
 var last := Vector2()
 var touches := {}
 var fly: Tween
+var locked := false      # true while a building is being dragged: the map doesn't move
 
 func _ready() -> void:
 	cam = Camera3D.new()
@@ -65,7 +66,7 @@ func _unhandled_input(e: InputEvent) -> void:
 		elif e.button_index == MOUSE_BUTTON_WHEEL_DOWN and e.pressed: zoom(1.0 / 0.88)
 		elif e.button_index == MOUSE_BUTTON_LEFT: dragging = 1 if e.pressed else 0; last = e.position
 		elif e.button_index in [MOUSE_BUTTON_MIDDLE, MOUSE_BUTTON_RIGHT]: dragging = 2 if e.pressed else 0; last = e.position
-	elif e is InputEventMouseMotion and dragging > 0:
+	elif e is InputEventMouseMotion and dragging > 0 and not (locked and dragging == 1):
 		var d: Vector2 = e.position - last; last = e.position
 		if dragging == 1:
 			var k := dist * 0.0016
@@ -76,7 +77,7 @@ func _unhandled_input(e: InputEvent) -> void:
 		if e.pressed: touches[e.index] = e.position
 		else: touches.erase(e.index)
 	elif e is InputEventScreenDrag:
-		if touches.size() == 1:
+		if touches.size() == 1 and not locked:
 			var k2 := dist * 0.0022
 			pan(-e.relative.x * k2, e.relative.y * k2)
 		elif touches.size() == 2 and touches.has(e.index):

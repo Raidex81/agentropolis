@@ -24,8 +24,8 @@ Agentropolis is a shared map: friends' cities sit next to each other, each on it
 3. In Agentropolis press **My city**, type the code, your city's name and your name, and press **Join the map**. You get your own plot next to the others.
 4. Bring your buildings:
    - **Already have a city of apps somewhere** (a page or an app)? Press **Copy the prompt for Claude**, give it to Claude together with your city, and import the `my-city.json` it makes with **Import a city file** (or copy its text and press **Paste a city file**).
-   - **Or start from zero** (no city yet): press **Add a building**, click a spot inside your border, then click the building to name it, pick its look and add its links — or write what you want in **Ask Claude to change my city** (for example "make my city with my apps X and Y") and Claude makes the file for you.
-5. **Changing your city later:** do it yourself in the app (click your buildings), or write what you want in **My city › Ask Claude to change my city** and press **Send to Claude**. Claude gets your city as it is now and gives back the whole file changed; copy its text and press **Paste a city file**. The keys stay the same, so every connection stays.
+   - **Or start from zero** (no city yet): press **Edit** at the top, then **Add a building**, click a spot inside your border, then click the building to name it, pick its look and add its links — or write what you want in **Ask Claude to change my city** (for example "make my city with my apps X and Y") and Claude makes the file for you.
+5. **Changing your city later:** do it yourself in the app (press **Edit**, then drag or click your buildings), or write what you want in **My city › Ask Claude to change my city** and press **Send to Claude**. Claude gets your city as it is now and gives back the whole file changed; copy its text and press **Paste a city file**. The keys stay the same, so every connection stays.
 6. To change your city from another device, use **Save key to a file** (or **Copy key**) and load it there (**Load my key file** / **Paste my key**). Keep the key private: whoever has it can change your city.
 
 ## The prompt for Claude
@@ -33,27 +33,32 @@ Agentropolis is a shared map: friends' cities sit next to each other, each on it
 Copy everything in the box (the app's **Copy the prompt for Claude** button copies the same text).
 
 ```text
-I want to put my city of apps into Agentropolis, a shared map where friends' cities sit next to each other (https://github.com/Raidex81/agentropolis). Make me the file my-city.json that Agentropolis imports.
+I want to put my city of apps into Agentropolis, a shared map where friends' cities sit next to each other (https://github.com/Raidex81/agentropolis). Make me the file my-city.json that Agentropolis imports. I have full freedom: every building and object can look exactly the way I want, and the streets and the land can have any shape.
 
-Read my city first: the page, app or files where my city of apps is drawn — its buildings, where they stand, their names and descriptions, the roads, and EVERY connection between them (to my apps' sections and versions, to GitHub, Supabase, outside sources, and to anything of my friends'). If my city is a claude.ai artifact (a page made with Claude), read it with your artifact tools; if it is in a repository or a file, read it there. If you can't find it, ask me where it is.
+Read my city first: the page, app or files where my city of apps is drawn — its buildings (their shapes, colours and animations), where they stand, their names and descriptions, the roads, the landscape, and EVERY connection between them (to my apps' sections and versions, to GitHub, Supabase, outside sources, and to anything of my friends'). If my city is a claude.ai artifact (a page made with Claude), read it with your artifact tools; if it is in a repository or a file, read it there. If you can't find it, ask me where it is.
 
 Write ONE JSON file, exactly in this format:
 {
-  "agentropolis_city": 1,
+  "agentropolis_city": 2,
   "name": "My city's name (max 40 characters)",
   "owner": "My first name",
   "color": "#rrggbb  (the colour of my border on the map)",
+  "ground": "grass | sand | paving | plaza | concrete | asphalt | snow | water  (my land's ground)",
+  "areas": [ { "type": "grass | water | plaza | paving | sand | concrete | asphalt | brick | wood | snow", "points": [[x, z], [x, z], [x, z]] } ],
+  "trees": [ { "x": 0, "z": 0, "type": "broad | pine | cyp | palm | birch | bush | flowers", "scale": 1 } ],
   "buildings": [
     {
       "key": "short-id (lowercase letters, digits, - or _; unique)",
       "name": "Name shown on the map (max 60)",
       "kind": "One line: what it is (max 80)",
       "desc": "What it is and does, for my friends (max 700 characters)",
-      "category": "app | section | version | docs | source | service | project",
-      "arch": "the look, from the list below",
-      "color": "#rrggbb",
-      "x": 0, "z": 0,
+      "category": "app | section | version | docs | source | service | project | decor",
+      "x": 0, "z": 0, "rot": 0,
       "w": 16, "d": 16, "h": 14,
+      "lot": true,
+      "color": "#rrggbb",
+      "arch": "a ready-made look, used only when there is no model (see below)",
+      "model": { "parts": [ … ], "groups": { … } },
       "url": "https://… the app's page (or empty)",
       "download": "https://… where to download it (or empty)",
       "repo": "owner/name on GitHub (or empty)",
@@ -61,37 +66,56 @@ Write ONE JSON file, exactly in this format:
       "shared_with": ["capital"]
     }
   ],
-  "roads": [ { "pts": [[x, z], [x, z]] } ],
+  "roads": [ { "pts": [[x, z], [x, z], …], "width": 7, "kind": "road | path" } ],
   "links": [ { "a": "key", "b": "key, or capital/key for a building in Alfredo's capital", "type": "apps | code | release | data | mail | sec | source | agents | section | platform | docs | promo | fire", "note": "" } ]
 }
 
-Rules:
-- Positions are in metres. Keep my layout (same places relative to each other), scaled to fit inside x and z from -180 to 180. +z is south (the front of the buildings), +x is east. My plot is 400 × 400 m.
-- w and d are the building's lot (4 to 40 m), h its height (2 to 90 m).
-- Roads: export my streets if my city has them (straight segments). If it has none, leave "roads": [] — Agentropolis then draws a street every 48 m (at -168, -120, -72, -24, 24, 72, 120, 168), so put the buildings in the blocks between them (centres at multiples of 48, for example 0, 48, -96) so streets don't run through them.
-- "arch" is only the kind of building; Agentropolis draws it in its own style. Pick what fits what the building does: tower (glass offices), house, mall (a store), gift (giveaways), hub, datacenter (data), cinema (films, videos), broadcast (news, notifications), dome (maps), library (books, documents), post (email, messages), clock (time, schedules), hospital (health), pyramid (games about deserts or history), fortress (games, security), twin (two connected parts), cubes (many small parts), vault (private files, accounts), restaurant (food), factory (making things, builds), silos (farming, storage), slab (plain offices), twist (modern tower).
+The land
+- Metres. +x is east, +z is south (the front of a building faces +z), y is up. My first plot is 400 × 400 m, from -200 to 200 on x and z (keep things inside -195…195). If I add more land in the app, the next plots continue the same coordinates (for example the plot to the east is x 200…600).
+- Keep my layout (same places relative to each other), scaled to fit.
+- "ground", "areas" (water, plazas, sand… as outlines) and "trees" shape the landscape. At most 400 areas and 4000 trees.
+
+Streets
+- Any shape: a curved street is many short straight pieces ("pts" up to 200 points; a circle of 24 points looks round). "width" 1–30 m (cars drive on roads 4.5 m wide or more). "kind": "road" (asphalt, pavements, traffic) or "path" (paving, for people). At most 800 streets.
+- With no streets at all, Agentropolis draws a street every 48 m (at -168, -120, …, 168): then put the buildings between them.
+
+Buildings and objects
+- Everything in my city is a building in the list: apps, services, and also objects (statues, fountains, benches, signs, bridges…) with "category": "decor" (no name floats above them and they can't be clicked by others).
+- x, z: where it stands; rot: turn in degrees; w, d: its lot (1–80 m), h: its height (1–300 m). "lot": false = no grey lot under it.
+- "model" makes it look EXACTLY as I want. If my city's buildings are drawn with code (for example three.js), rebuild each one as a model with the same shapes, sizes, colours, materials and animations. Without a model, "arch" picks a ready-made look: tower, house, mall, gift, hub, datacenter, cinema, broadcast, dome, library, post, clock, hospital, pyramid, fortress, twin, cubes, vault, restaurant, factory, silos, slab, twist.
+
+The model
+- "parts": the pieces, each one:
+  { "shape": "box | cylinder | cone | sphere | hemisphere | torus | capsule | plane | quad | prism | lathe | mesh | tower | text | light",
+    "pos": [x, y, z], "rot": [x, y, z] (degrees), "scale": [x, y, z] or a number,
+    "color": "#rrggbb", "mat": "plain | glass | windows | brick | stone | plaster | metal | wood | concrete | paving | plaza | grass | sand | asphalt | water | light",
+    "emit": 0–8 (glow), "opacity": 0.05–1, "two_sided": true/false, "group": "name of a group (to move together)" }
+  Sizes by shape: box "size": [w, h, d]; cylinder "radius", "radius_top", "height", "sides"; cone "radius", "height"; sphere/hemisphere "radius" ("sides": 5 gives a faceted gem or a die); torus "radius", "tube"; capsule "radius", "height"; plane "size": [w, d] (lying flat); quad "size": [w, h] (standing, facing +z: banners, signs, screens); prism "points": [[x, z], …] (an outline pushed up) and "height"; lathe "profile": [[radius, y], …] (turned around the vertical axis: domes, vases, columns, towers) and "sides"; mesh "vertices": [x, y, z, x, y, z, …] and "triangles": [i, j, k, …] (any shape at all); tower "width", "depth", "height", "style" 0–3, "twist", "taper", "round" (an office tower with lit windows); text "text", "size", "billboard"; light "color", "energy", "range" (a lamp; at most 4 per building).
+  Positions are in the building's own space: (0, 0, 0) is the middle of its lot, on the ground.
+- "groups": parts that move together, each { "pivot": [x, y, z], "parent": "another group (optional)", "rot": [x, y, z], "anim": { "type": "spin | swing | bob | orbit | pulse | blink", "axis": "x | y | z", "speed": …, "amount": …, "radius": …, "phase": … } }.
+  spin: turns all the time ("speed" degrees per second). swing: goes back and forth ("amount" degrees, "speed" swings per second). bob: up and down ("amount" metres). orbit: goes round its pivot ("radius" m, "speed" degrees per second). pulse: grows and shrinks ("amount" 0.1 = 10 %). blink: on and off ("speed" per second). Groups inside groups move together (an arm that swings on a body that bobs on a tower that turns).
+- Limits per building: 4000 parts and 400 KB. A whole city: 3 MB. Keep models reasonable so phones run them smoothly.
+
+Rules
+- Keep EVERY building and EVERY connection my city already has: one building per building, one link per connection (a road of light between two buildings), with the same names. Services such as GitHub, Supabase or an outside data source are buildings too (category service or source), so their connections are kept.
+- Keys: make them from the names (for example "riftgate", "github", "dnd"). If I already have a city in Agentropolis, keep the same keys, so the connections my friends made to my buildings stay.
 - shared_with: for a project I share with someone already on the map, write their city's name, their first name, or "capital" for Alfredo. They can then edit that building's name, text, look and links too.
 - links: "a" is one of my buildings; "b" is one of mine, or another city's building written as "city name/key" (Alfredo's is "capital/key", e.g. capital/riftgate).
 - url and download must start with https://. Never put passwords, tokens, keys, e-mail addresses, home addresses, phone numbers or anything private in the file: everyone on the map can read it.
-- Keep EVERY building and EVERY connection my city already has: one building per building, one link per connection (a road of light between two buildings), with the same names. Services such as GitHub, Supabase or an outside data source are buildings too (category service or source), so their connections are kept.
-- Keys: make them from the names (for example "riftgate", "github", "dnd"). If I already have a city in Agentropolis, keep the same keys, so the connections my friends made to my buildings stay.
-- At most 300 buildings, 400 roads and 800 links. If my city is bigger, keep the main apps, their connections and services first, and tell me what you left out.
+- At most 400 buildings, 800 streets and 1500 links. If my city is bigger, keep the main apps, their connections and services first, and tell me what you left out.
 
-Give me the file to download (my-city.json) and check it is valid JSON. Then list what is in it (how many buildings and connections) and tell me, in short steps:
+Give me the file to download (my-city.json) and check it is valid JSON. Then list what is in it (how many buildings, models and connections) and tell me, in short steps:
 1. Install Agentropolis if I don't have it: https://github.com/Raidex81/agentropolis/releases/latest — on Windows download Agentropolis-Windows.zip, unzip it and run Agentropolis.exe (if Windows SmartScreen warns, press "More info" › "Run anyway"); on Android download Agentropolis.apk on the phone and open it (allow installing apps from the browser when asked). It updates itself after that.
 2. In Agentropolis press "My city", type the invite code my friend gave me, my city's name and my name, and press "Join the map".
-3. Still in "My city", press "Paste a city file" after copying the whole text of my-city.json (or "Import a city file" and pick the file). My city appears on my plot.
+3. Still in "My city", press "Paste a city file" after copying the whole text of my-city.json (or "Import a city file" and pick the file). My city appears on my land. To move things by hand later, press "Edit" at the top and drag them.
 ```
 
 ## The city file
 
-`my-city.json` (made by the prompt above, or saved from the app with **Save my city as a file**):
+`my-city.json` is made by the prompt above (its full format is in the prompt), or saved from the app with **My city › Save my city as a file**. Every city has full freedom: each building or object can carry its own 3D **model** (boxes, cylinders, domes, any mesh, materials like glass, brick or water, glowing parts, lamps, texts, and moving groups that spin, swing, bob, orbit, pulse or blink), streets can be curved and of any width, and the land can have water, plazas, sand and trees. Agentropolis only draws what the file describes — nothing in it is ever run as code — and it caps sizes so the map stays smooth on phones.
 
-| Field | What it is |
-|---|---|
-| `name`, `owner`, `color` | your city's name, your first name, the colour of your border |
-| `buildings[]` | `key`, `name`, `kind`, `desc`, `category` (app, section, version, docs, source, service, project), `arch` (the look), `color`, `x`/`z` (−180…180 m), `w`/`d` (lot, 4–40 m), `h` (2–90 m), `url`, `download` (https only), `repo` (owner/name), `parent`, `shared_with` |
-| `roads[]` | streets as straight segments `{"pts": [[x, z], [x, z]]}`; empty = a street every 48 m |
-| `links[]` | connections `{"a": "key", "b": "key" or "city/key", "type": …}` |
+## Editing on the map
 
-Limits: 300 buildings, 400 streets, 800 connections. Everything in the file is public to everyone on the map: never put passwords, tokens, e-mail or home addresses in it.
+Press **Edit** at the top. Then drag your buildings and objects to move them (**R** turns the one you are dragging; on a phone, hold it a moment before dragging), click one to change its name, look, links or connections, **Add a building**, or **My city › Land › Add the plot to the …** to grow your city by another 400 × 400 m plot (up to 4). Press **Edit** again when you are done. Nothing on the map moves or changes outside edit mode.
+
+Everything in the file is public to everyone on the map: never put passwords, tokens, e-mail or home addresses in it.
