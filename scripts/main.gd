@@ -12,6 +12,7 @@ var traffic: Traffic
 var links: Links
 var ui: UI
 var feed: Feed
+var shared: SharedMap
 var rig: CameraRig
 var labels := {}
 var info_discs: Array = []
@@ -81,6 +82,7 @@ func _ready() -> void:
 	feed.agents_changed.connect(_on_agents)
 	feed.released.connect(func(repo, tag): take_off(repo, tag))
 	feed.update_ready.connect(func(v): ui.show_update(v))
+	shared = SharedMap.new(self); shared.ui = ui; add_child(shared)
 	ui.set_status("%d buildings · %d connections · connecting to the city feed…" % [data.buildings.size(), links.list.size()])
 	ui.toast("Welcome to Agentropolis. Click a building to see what it is, or press Info view to colour the city by what each building does.", 8.0)
 
@@ -170,7 +172,7 @@ func _info_disc(b: Dictionary) -> void:
 
 func _set_links(on: bool) -> void:
 	links.visible = on
-	links.apply(_focus_set())
+	_apply_focus()
 
 func _set_info(on: bool) -> void:
 	info_on = on
@@ -198,16 +200,56 @@ func _apply_focus() -> void:
 	var fs := _focus_set()
 	links.focus = focus_key if focus_key != "" else focus_cat
 	links.apply(fs)
+	if shared and shared.links:
+		shared.links.focus = links.focus; shared.links.visible = links.visible; shared.links.apply(fs)
 	var lit := fs.duplicate()
 	if focus_key != "":
-		for rec in links.list:
-			if fs.has(rec.a) or fs.has(rec.b): lit[rec.a] = true; lit[rec.b] = true
+		for rec in conns_of(focus_key):
+			lit[rec.a] = true; lit[rec.b] = true
 	var on := focus_key != "" or focus_cat != ""
 	RenderingServer.global_shader_parameter_set("focus_on", 1.0 if on else 0.0)
 	for b in data.buildings:
 		for m in b.mats: m.set_shader_parameter("focused", 1.0 if lit.has(b.key) else 0.0)
 		labels[b.key].modulate.a = 1.0 if (not on or lit.has(b.key)) else 0.25
 	for m in bld.filler_mats: m.set_shader_parameter("focused", 0.0)
+
+# ---------- friends' cities (see shared.gd) ----------
+func add_building(b: Dictionary) -> void:
+	idx[b.key] = b; data.buildings.append(b)
+	var r := bld.build(b)
+	b.top = r.top; b["node"] = r.node; b["mats"] = r.mats; b["cat"] = r.cat
+	_label(b)
+	_info_disc(b)
+	b["disc"] = info_discs[-1]
+	b.disc.visible = info_on
+
+func remove_building(key: String) -> void:
+	if not idx.has(key): return
+	var b: Dictionary = idx[key]
+	if is_instance_valid(b.node): b.node.free()
+	if labels.has(key):
+		labels[key].free(); labels.erase(key)
+	if b.has("disc"):
+		info_discs.erase(b.disc); b.disc.free()
+	data.buildings.erase(b); idx.erase(key)
+
+func shared_changed() -> void:
+	_apply_focus()
+	if ui == null or ui.cur == "": return
+	if ui.cur == "__city": ui.open_city()
+	elif not idx.has(ui.cur): ui.close()
+	elif not is_same(idx[ui.cur], ui.cur_b): ui.open(ui.cur, _agents_for(ui.cur), conns_of(ui.cur))
+
+func conns_of(key: String) -> Array:
+	var out: Array = links.connected(key).duplicate()
+	if shared and shared.links: out.append_array(shared.links.connected(key))
+	return out
+
+func _ground_point(pos: Vector2) -> Vector2:
+	var from := rig.cam.project_ray_origin(pos); var dir := rig.cam.project_ray_normal(pos)
+	if absf(dir.y) < 0.0001: return Vector2.INF
+	var p := from + dir * (-from.y / dir.y)
+	return Vector2(p.x, p.z)
 
 func _focus_category(cat: String) -> void:
 	focus_cat = cat; focus_key = ""
@@ -233,7 +275,9 @@ func _unhandled_input(e: InputEvent) -> void:
 		if e.pressed: press_pos = e.position
 		elif press_pos.distance_to(e.position) < 6:
 			var k := _ray_pick(e.position)
-			if k != "": open(k)
+			if shared and shared.mode != "":
+				shared.map_click(_ground_point(e.position), k)
+			elif k != "": open(k)
 	elif e is InputEventScreenTouch and not e.pressed and e.index == 0:
 		pass
 	elif e is InputEventMouseMotion:
@@ -248,7 +292,7 @@ func open(key: String) -> void:
 	focus_key = key; focus_cat = ""
 	_apply_focus()
 	rig.fly_to(Vector3(b.x, 0, b.z), clampf(float(b.top) * 3.2 + 30.0, 45.0, 160.0))
-	ui.open(key, _agents_for(key), links.connected(key))
+	ui.open(key, _agents_for(key), conns_of(key))
 
 func on_close() -> void:
 	focus_key = ""
@@ -307,7 +351,7 @@ func _on_agents(rows: Array) -> void:
 				ui.toast("Claude is fixing a bug in %s: a fire truck is on its way." % idx[w[2]].name, 7.0)
 	for sm in smokes: sm.emitting = work + wait > 0
 	ui.set_status("%d working · %d queued · %d buildings · city feed online" % [work, wait, data.buildings.size()])
-	if ui.cur != "": ui.open(ui.cur, _agents_for(ui.cur), links.connected(ui.cur))
+	if ui.cur != "" and idx.has(ui.cur): ui.open(ui.cur, _agents_for(ui.cur), conns_of(ui.cur))
 
 # ---------- sending a request to Claude (no API: Claude opens with the request ready) ----------
 func _send(key: String, text: String, special: String, extra: String, consent: bool) -> void:
@@ -467,6 +511,7 @@ func _shots(dt: float) -> void:
 			if a == "--night": set_night(true)
 			if a == "--upd": ui.show_update("1.1.3")
 			if a.begins_with("--open="): open(a.substr(7))
+			if a == "--city": ui.open_city()
 			if a == "--busy": _on_agents([{"task_id": "t1", "building": "riftgate-deals", "kind": "bug", "state": "working", "updated_at": "2026-12-11T13:00"}, {"task_id": "t2", "building": "yliop", "kind": "request", "state": "working", "updated_at": "2026-12-11T13:00"}])
 		if _shot == "": _shot = "-"
 	if _shot != "-":
@@ -482,6 +527,7 @@ func _process(dt: float) -> void:
 	_shots(dt)
 	traffic.step(dt)
 	links.step(dt)
+	if shared and shared.links: shared.links.step(dt)
 	_step_flights(dt)
 	for s in bld.spinners: s.rotate_y(dt * 0.8)
 	for c in bld.cranes: c.rotation.y = sin(t * 0.25 + c.position.x) * 1.2

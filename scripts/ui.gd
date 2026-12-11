@@ -30,6 +30,8 @@ var minimap: TextureRect
 var info_btn: Button
 var links_btn: Button
 var cur := ""
+var cur_b: Dictionary = {}
+var city_btn: Button
 var scale_ui := 1.0
 
 const BG := Color(0.05, 0.08, 0.14, 0.92)
@@ -79,6 +81,8 @@ func setup(m: Node, d: Dictionary, index: Dictionary) -> void:
 	info_btn.toggled.connect(func(on): toggle_info.emit(on))
 	links_btn = _btn("Connections"); links_btn.toggle_mode = true; links_btn.button_pressed = true; hb.add_child(links_btn)
 	links_btn.toggled.connect(func(on): toggle_links.emit(on))
+	city_btn = _btn("My city"); hb.add_child(city_btn)
+	city_btn.pressed.connect(func(): open_city())
 	var night := _btn("Night"); night.toggle_mode = true; hb.add_child(night)
 	night.toggled.connect(func(on): toggle_night.emit(on))
 	update_btn = _btn("Update"); update_btn.visible = false; hb.add_child(update_btn)
@@ -213,7 +217,12 @@ func close() -> void:
 func open(key: String, agents: Array, conns: Array) -> void:
 	cur = key
 	var b: Dictionary = idx[key]
+	cur_b = b
 	for ch in d_body.get_children(): ch.queue_free()
+	if b.has("city_slot"):
+		_open_guest(key, b, conns)
+		drawer.visible = true; tip.visible = false
+		return
 	var cat := Buildings.category(b)
 	var head := HBoxContainer.new(); d_body.add_child(head)
 	var hv := VBoxContainer.new(); hv.size_flags_horizontal = Control.SIZE_EXPAND_FILL; head.add_child(hv)
@@ -284,3 +293,304 @@ func open(key: String, agents: Array, conns: Array) -> void:
 func _consent() -> bool:
 	var c := d_body.find_child("Consent", true, false)
 	return c != null and c.button_pressed
+
+
+# ---------- friends' cities: a building's panel, and the editor ----------
+func _head(kind: String, title: String) -> void:
+	var head := HBoxContainer.new(); d_body.add_child(head)
+	var hv := VBoxContainer.new(); hv.size_flags_horizontal = Control.SIZE_EXPAND_FILL; head.add_child(hv)
+	hv.add_child(_lbl(kind, 14, WARM, true))
+	hv.add_child(_lbl(title, 26, INK, true))
+	var x := _btn("Close"); x.pressed.connect(close); head.add_child(x)
+
+static func _host(u: String) -> String:
+	return u.trim_prefix("https://").split("/")[0]
+
+func _link_btn(text: String, url: String) -> void:
+	if not url.begins_with("https://"): return
+	var b := _btn("%s  (%s)" % [text, _host(url)]); b.tooltip_text = url
+	b.pressed.connect(func(): OS.shell_open(url))
+	d_body.add_child(b)
+
+func _open_guest(key: String, b: Dictionary, conns: Array) -> void:
+	var sh: SharedMap = main.shared
+	_head(b.kind, b.name)
+	var city: Dictionary = sh.cities.get(str(b.city_id), {})
+	var cc := Color.html(str(city.get("color", "#5b7fa6"))) if Color.html_is_valid(str(city.get("color", ""))) else Color("#5b7fa6")
+	d_body.add_child(_lbl("■ In %s · %s's city" % [b.city_name, b.owner], 14, cc.lightened(0.3)))
+	var cat := Buildings.category(b)
+	var what: String = Buildings.ARCH_NOTE.get(str(b.arch), SharedMap.ARCH_NAMES.get(str(b.arch), ""))
+	d_body.add_child(_lbl("■ " + Buildings.CATS[cat].name + ((" · built as " + what) if what != "" else ""), 14, Buildings.CATS[cat].color))
+	if str(b.desc) != "": d_body.add_child(_lbl(b.desc, 15, MUTE))
+	_link_btn("Download", str(b.download))
+	_link_btn("Open its page", str(b.url))
+	if str(b.repo) != "": _link_btn("Code on GitHub", "https://github.com/" + str(b.repo))
+	var sw: Array = b.shared_with
+	if not sw.is_empty():
+		var names: Array = []
+		for id in sw: names.append(str(sh.cities[id].name) if sh.cities.has(id) else "?")
+		d_body.add_child(_lbl("Shared project with: " + ", ".join(names), 14, WARM))
+	if conns.size() > 0:
+		d_body.add_child(_lbl("Connections (%d)" % conns.size(), 16, INK, true))
+		for rec in conns.slice(0, 40):
+			var other: String = rec.b if rec.a == key else rec.a
+			if not idx.has(other): continue
+			var t := Button.new(); t.flat = true; t.alignment = HORIZONTAL_ALIGNMENT_LEFT; t.focus_mode = Control.FOCUS_NONE
+			t.text = ("→ " if rec.a == key else "← ") + idx[other].full + "   · " + Links.TYPES.get(rec.type, ["", Color.WHITE])[0]
+			t.icon = _swatch(Links.TYPES.get(rec.type, ["", Color.WHITE])[1]); t.add_theme_font_size_override("font_size", int(14 * scale_ui))
+			t.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			t.pressed.connect(func(): pick.emit(other))
+			d_body.add_child(t)
+	if sh.can_edit(b): _editor(b)
+	elif not sh.me.is_empty() and int(sh.me.slot) == 0:
+		d_body.add_child(_lbl("Capital", 16, INK, true))
+		var rm := _btn("Remove %s from the map…" % b.city_name)
+		rm.pressed.connect(func():
+			if rm.text.begins_with("Sure?"):
+				sh.rpc_call("ag_remove", {"p_city": sh.me.id, "p_key": sh.me.key, "p_target": b.city_id}, func(ok, r):
+					toast("Removed." if ok else "Not removed: " + str(r), 6.0); sh.refresh_now())
+			else: rm.text = "Sure? Press again to remove %s and all its buildings" % b.city_name)
+		d_body.add_child(rm)
+
+func _field(title: String, value: String, ph := "") -> LineEdit:
+	d_body.add_child(_lbl(title, 13, MUTE))
+	var e := LineEdit.new(); e.text = value; e.placeholder_text = ph; e.add_theme_font_size_override("font_size", int(15 * scale_ui))
+	d_body.add_child(e)
+	return e
+
+func _spin(row: HBoxContainer, title: String, v: float, lo: float, hi: float) -> SpinBox:
+	var box := VBoxContainer.new(); box.size_flags_horizontal = Control.SIZE_EXPAND_FILL; row.add_child(box)
+	box.add_child(_lbl(title, 13, MUTE, false, false))
+	var sp := SpinBox.new(); sp.min_value = lo; sp.max_value = hi; sp.step = 1; sp.value = v; box.add_child(sp)
+	return sp
+
+func _editor(b: Dictionary) -> void:
+	var sh: SharedMap = main.shared
+	var mine := str(b.city_id) == str(sh.me.id)
+	var d: Dictionary = b.data
+	d_body.add_child(HSeparator.new())
+	d_body.add_child(_lbl("Edit this building" if mine else "Edit this shared project", 18, INK, true))
+	if not mine: d_body.add_child(_lbl("It stands in %s: you can change its name, text, look and links; %s decides where it stands." % [b.city_name, b.owner], 13, MUTE))
+	var name_e := _field("Name", str(d.name))
+	var kind_e := _field("What it is (one line)", str(d.kind))
+	d_body.add_child(_lbl("Description", 13, MUTE))
+	var desc_e := TextEdit.new(); desc_e.text = str(d.desc); desc_e.custom_minimum_size = Vector2(0, 100 * scale_ui); desc_e.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
+	desc_e.add_theme_font_size_override("font_size", int(15 * scale_ui)); d_body.add_child(desc_e)
+	d_body.add_child(_lbl("Kind of building", 13, MUTE))
+	var cat_o := OptionButton.new()
+	for c in SharedMap.CATEGORIES: cat_o.add_item(Buildings.CATS[c].name)
+	cat_o.selected = maxi(0, SharedMap.CATEGORIES.find(str(d.category))); d_body.add_child(cat_o)
+	d_body.add_child(_lbl("Look (Agentropolis draws it in the city's style)", 13, MUTE))
+	var arch_o := OptionButton.new()
+	for a in SharedMap.ARCHS: arch_o.add_item("%s — %s" % [a, Buildings.ARCH_NOTE.get(a, SharedMap.ARCH_NAMES.get(a, ""))])
+	arch_o.selected = maxi(0, SharedMap.ARCHS.find(str(d.arch))); d_body.add_child(arch_o)
+	d_body.add_child(_lbl("Colour", 13, MUTE))
+	var col_b := ColorPickerButton.new(); col_b.color = Color.html(str(d.color)) if Color.html_is_valid(str(d.color)) else Color("#5b7fa6")
+	col_b.custom_minimum_size = Vector2(0, 36 * scale_ui); col_b.text = "Colour"; d_body.add_child(col_b)
+	var row := HBoxContainer.new(); d_body.add_child(row)
+	var w_s := _spin(row, "Width", float(d.w), 4, 40); var d_s := _spin(row, "Depth", float(d.d), 4, 40); var h_s := _spin(row, "Height", float(d.h), 2, 90)
+	w_s.editable = mine; d_s.editable = mine
+	var url_e := _field("Its page (https://…)", str(d.get("url", "")), "https://")
+	var dl_e := _field("Download (https://…)", str(d.get("download", "")), "https://")
+	var repo_e := _field("GitHub repository (owner/name)", str(d.get("repo", "")), "owner/name")
+	var shares := {}
+	if mine:
+		var others: Array = []
+		for id in sh.cities:
+			if id != str(sh.me.id): others.append(id)
+		if not others.is_empty():
+			d_body.add_child(_lbl("Shared with (they can edit it too)", 13, MUTE))
+			for id in others:
+				var cb := CheckBox.new(); cb.text = "%s (%s)" % [sh.cities[id].name, sh.cities[id].owner_name]
+				cb.button_pressed = (b.shared_with as Array).has(id); d_body.add_child(cb); shares[id] = cb
+	var save := _btn("Save"); d_body.add_child(save)
+	save.pressed.connect(func():
+		var nd := {"name": name_e.text.strip_edges(), "kind": kind_e.text.strip_edges(), "desc": desc_e.text.strip_edges(),
+			"category": SharedMap.CATEGORIES[cat_o.selected], "arch": SharedMap.ARCHS[arch_o.selected], "color": "#" + col_b.color.to_html(false),
+			"h": h_s.value, "url": url_e.text.strip_edges(), "download": dl_e.text.strip_edges(), "repo": repo_e.text.strip_edges()}
+		for u in [nd.url, nd.download]:
+			if u != "" and not str(u).begins_with("https://"): toast("Links must start with https://", 5.0); return
+		if nd.name == "": toast("Give it a name.", 4.0); return
+		if mine:
+			nd["w"] = w_s.value; nd["d"] = d_s.value
+			d.merge(nd, true)
+			var sw: Array = []
+			for id in shares:
+				if shares[id].button_pressed: sw.append(id)
+			sh.my_city().shared[str(d.key)] = sw
+			sh.put_mine(func(ok):
+				if ok: toast("Saved.", 3.0))
+		else:
+			sh.rpc_call("ag_put_building", {"p_city": sh.me.id, "p_key": sh.me.key, "p_host": b.city_id, "p_bkey": b.local, "p_data": nd}, func(ok, r):
+				toast("Saved." if ok else "Not saved: " + str(r), 5.0)
+				if ok: sh.refresh_now()))
+	if mine:
+		var row2 := HBoxContainer.new(); d_body.add_child(row2)
+		var mv := _btn("Move"); var cn := _btn("Connect to…"); var del := _btn("Delete")
+		for x in [mv, cn, del]: x.size_flags_horizontal = Control.SIZE_EXPAND_FILL; row2.add_child(x)
+		mv.pressed.connect(func():
+			sh.mode = "move"; sh.mode_key = b.key; toast("Click where it should stand, inside your city.", 6.0))
+		cn.pressed.connect(func():
+			sh.mode = "connect"; sh.mode_key = b.key; toast("Click the building to connect it to (in any city).", 6.0))
+		del.pressed.connect(func():
+			if del.text != "Sure?": del.text = "Sure?"; return
+			var c: Dictionary = sh.my_city()
+			c.buildings = c.buildings.filter(func(x): return str(x.key) != str(d.key))
+			sh.city_links[c.id] = sh.city_links.get(c.id, []).filter(func(l): return str(l.a) != str(d.key) and str(l.b) != str(d.key))
+			sh.put_mine(func(ok):
+				if ok: toast("Deleted.", 3.0)))
+		var mylinks: Array = sh.city_links.get(str(sh.me.id), []).filter(func(l): return str(l.a) == str(d.key))
+		for l in mylinks:
+			var rb := _btn("Remove connection → %s (%s)" % [l.b, l.type]); rb.flat = true; d_body.add_child(rb)
+			rb.pressed.connect(func():
+				sh.city_links[str(sh.me.id)].erase(l)
+				sh.put_mine(func(ok):
+					if ok: toast("Connection removed.", 3.0)))
+
+func ask_link_type(cb: Callable) -> void:
+	var pm := PopupMenu.new(); add_child(pm)
+	for t in SharedMap.LINK_TYPES: pm.add_item(Links.TYPES[t][0])
+	pm.id_pressed.connect(func(i):
+		cb.call(SharedMap.LINK_TYPES[i]); pm.queue_free())
+	pm.popup_hide.connect(func(): pm.queue_free.call_deferred())
+	pm.popup_centered(Vector2i(320, 0))
+
+func _file_dialog(save: bool, title: String, file: String, cb: Callable) -> void:
+	var fd := FileDialog.new(); fd.title = title; fd.use_native_dialog = true; fd.access = FileDialog.ACCESS_FILESYSTEM
+	fd.file_mode = FileDialog.FILE_MODE_SAVE_FILE if save else FileDialog.FILE_MODE_OPEN_FILE
+	fd.filters = PackedStringArray(["*.json ; JSON"]); fd.current_file = file
+	add_child(fd)
+	fd.file_selected.connect(func(path):
+		cb.call(path); fd.queue_free())
+	fd.canceled.connect(func(): fd.queue_free())
+	fd.popup_centered_ratio(0.7)
+
+func open_city() -> void:
+	var sh: SharedMap = main.shared
+	cur = "__city"; cur_b = {}
+	for ch in d_body.get_children(): ch.queue_free()
+	_head("The shared map", "My city")
+	d_body.add_child(_lbl("Friends' cities sit next to this one, each on its own 400 × 400 m plot with a coloured border. You change only your own city, and the projects others share with you.", 14, MUTE))
+	d_body.add_child(_lbl(("%d cities on the map." % sh.cities.size()) if sh.online or sh.mock != "" else "Connecting to the map…", 14, WARM))
+	if sh.me.is_empty():
+		if bool(sh.status.get("founder_open", false)):
+			d_body.add_child(_lbl("Claim the capital", 18, INK, true))
+			d_body.add_child(_lbl("The map has no capital yet. The capital is this city, Alfredo's: claim it once, from his device.", 14, MUTE))
+			var cn := _field("Capital's name", "Agentropolis"); var co := _field("Your name", "Alfredo")
+			var go := _btn("Claim the capital"); d_body.add_child(go)
+			go.pressed.connect(func(): _join("", cn.text, co.text, "#7b54d6"))
+		d_body.add_child(_lbl("Join with your own city", 18, INK, true))
+		d_body.add_child(_lbl("Ask someone already on the map for an invite code (My city › Invite a friend).", 14, MUTE))
+		var ic := _field("Invite code", "", "ABCD2345EF"); var nm := _field("Your city's name", ""); var ow := _field("Your first name", "")
+		d_body.add_child(_lbl("Border colour", 13, MUTE))
+		var col := ColorPickerButton.new(); col.color = Color.from_hsv(randf(), 0.55, 0.75); col.text = "Border colour"; col.custom_minimum_size = Vector2(0, 36 * scale_ui); d_body.add_child(col)
+		var jb := _btn("Join the map"); d_body.add_child(jb)
+		jb.pressed.connect(func(): _join(ic.text, nm.text, ow.text, "#" + col.color.to_html(false)))
+		d_body.add_child(_lbl("Already have a city on another device?", 16, INK, true))
+		var row := HBoxContainer.new(); d_body.add_child(row)
+		var lf := _btn("Load my key file"); var pk := _btn("Paste my key")
+		for x in [lf, pk]: x.size_flags_horizontal = Control.SIZE_EXPAND_FILL; row.add_child(x)
+		lf.pressed.connect(func(): _file_dialog(false, "Your city key", "", func(p): _use_key(FileAccess.get_file_as_string(p))))
+		pk.pressed.connect(func(): _use_key(DisplayServer.clipboard_get()))
+		drawer.visible = true
+		return
+	var c: Dictionary = sh.my_city()
+	var slot := int(sh.me.slot)
+	if c.is_empty():
+		d_body.add_child(_lbl("Your city is not on the map (yet, or any more).", 14, MUTE))
+	else:
+		d_body.add_child(_lbl("%s · %s's city" % [c.name, c.owner_name], 18, INK, true))
+	if slot == 0:
+		d_body.add_child(_lbl("This is the capital. Its buildings come with Agentropolis itself (ask Claude to change them). Here you invite friends, edit the projects they share with you and, if needed, remove a city (open one of its buildings).", 14, MUTE))
+	elif not c.is_empty():
+		var go := _btn("Go to my city"); d_body.add_child(go)
+		go.pressed.connect(func(): main.rig.fly_to(Vector3(SharedMap.center_of(slot).x, 0, SharedMap.center_of(slot).y), 330.0))
+		var nm := _field("City name", str(c.name)); var ow := _field("Your name", str(c.owner_name))
+		d_body.add_child(_lbl("Border colour", 13, MUTE))
+		var col := ColorPickerButton.new(); col.color = Color.html(str(c.color)) if Color.html_is_valid(str(c.color)) else Color("#5b7fa6"); col.text = "Border colour"
+		col.custom_minimum_size = Vector2(0, 36 * scale_ui); d_body.add_child(col)
+		var sv := _btn("Save name and colour"); d_body.add_child(sv)
+		sv.pressed.connect(func():
+			c.name = nm.text.strip_edges(); c.owner_name = ow.text.strip_edges(); c.color = "#" + col.color.to_html(false)
+			sh.put_mine(func(ok):
+				if ok: toast("Saved.", 3.0)))
+		d_body.add_child(_lbl("Buildings (%d)" % c.buildings.size(), 16, INK, true))
+		var add := _btn("Add a building"); d_body.add_child(add)
+		add.pressed.connect(func():
+			sh.mode = "add"; toast("Click where the new building should stand, inside your city's border.", 6.0)
+			main.rig.fly_to(Vector3(SharedMap.center_of(slot).x, 0, SharedMap.center_of(slot).y), 330.0))
+		for d in c.buildings:
+			var k := sh.gkey(slot, str(d.key))
+			var t := Button.new(); t.flat = true; t.alignment = HORIZONTAL_ALIGNMENT_LEFT; t.text = "· " + str(d.name); t.focus_mode = Control.FOCUS_NONE
+			t.add_theme_font_size_override("font_size", int(14 * scale_ui)); t.pressed.connect(func(): pick.emit(k)); d_body.add_child(t)
+		d_body.add_child(_lbl("Bring your city from elsewhere", 16, INK, true))
+		d_body.add_child(_lbl("Copy the prompt, give it to Claude with your city's page or app, and import the file it makes (it replaces your city here).", 13, MUTE))
+		var cp := _btn("Copy the prompt for Claude"); d_body.add_child(cp)
+		cp.pressed.connect(func():
+			DisplayServer.clipboard_set(SharedMap.PROMPT); toast("Prompt copied: paste it in Claude.", 5.0))
+		var row := HBoxContainer.new(); d_body.add_child(row)
+		var imf := _btn("Import a city file"); var imp := _btn("Paste a city file")
+		for x in [imf, imp]: x.size_flags_horizontal = Control.SIZE_EXPAND_FILL; row.add_child(x)
+		imf.pressed.connect(func(): _file_dialog(false, "Your city file", "my-city.json", func(p): sh.import_city(FileAccess.get_file_as_string(p))))
+		imp.pressed.connect(func(): sh.import_city(DisplayServer.clipboard_get()))
+		var ex := _btn("Save my city as a file"); d_body.add_child(ex)
+		ex.pressed.connect(func(): _file_dialog(true, "Save your city", "my-city.json", func(p):
+			var f := FileAccess.open(p, FileAccess.WRITE)
+			if f: f.store_string(sh.export_city()); toast("Saved.", 3.0)
+			else: toast("Could not write there.", 5.0)))
+	# shared with me
+	var mine_sh: Array = []
+	for b in main.data.buildings:
+		if b.has("city_id") and str(b.city_id) != str(sh.me.id) and (b.shared_with as Array).has(str(sh.me.id)): mine_sh.append(b)
+	if not mine_sh.is_empty():
+		d_body.add_child(_lbl("Projects shared with you", 16, INK, true))
+		for b in mine_sh:
+			var t := Button.new(); t.flat = true; t.alignment = HORIZONTAL_ALIGNMENT_LEFT; t.text = "· %s (in %s)" % [b.name, b.city_name]; t.focus_mode = Control.FOCUS_NONE
+			var k: String = b.key
+			t.pressed.connect(func(): pick.emit(k)); d_body.add_child(t)
+	d_body.add_child(_lbl("Invite a friend", 16, INK, true))
+	var inv := _btn("Make an invite code"); d_body.add_child(inv)
+	var inv_l := _lbl("", 20, WARM, true); d_body.add_child(inv_l)
+	inv.pressed.connect(func():
+		sh.rpc_call("ag_invite", {"p_city": sh.me.id, "p_key": sh.me.key}, func(ok, r):
+			if ok:
+				inv_l.text = str(r); DisplayServer.clipboard_set(str(r))
+				toast("Invite code copied. It works once, for 14 days. Send it with the download link: github.com/Raidex81/agentropolis/releases/latest", 10.0)
+			else: toast("No code: " + str(r), 6.0)))
+	d_body.add_child(_lbl("Your city key", 16, INK, true))
+	d_body.add_child(_lbl("This device keeps your city's key. To change your city from another device, move the key there. Anyone with the key can change your city: keep it private.", 13, MUTE))
+	var row3 := HBoxContainer.new(); d_body.add_child(row3)
+	var sk := _btn("Save key to a file"); var ck := _btn("Copy key")
+	for x in [sk, ck]: x.size_flags_horizontal = Control.SIZE_EXPAND_FILL; row3.add_child(x)
+	sk.pressed.connect(func(): _file_dialog(true, "Save your city key", "agentropolis-city-key.json", func(p):
+		var f := FileAccess.open(p, FileAccess.WRITE)
+		if f: f.store_string(JSON.stringify(sh.me)); toast("Key saved. Keep that file private.", 5.0)
+		else: toast("Could not write there.", 5.0)))
+	ck.pressed.connect(func():
+		DisplayServer.clipboard_set(JSON.stringify(sh.me)); toast("Key copied. Paste it only on your own device (My city › Paste my key).", 6.0))
+	if slot != 0:
+		var lv := _btn("Leave the map…"); d_body.add_child(lv)
+		lv.pressed.connect(func():
+			if not lv.text.begins_with("Sure?"): lv.text = "Sure? Press again: your city and its buildings are removed for everyone"; return
+			sh.rpc_call("ag_remove", {"p_city": sh.me.id, "p_key": sh.me.key, "p_target": sh.me.id}, func(ok, r):
+				if ok:
+					DirAccess.remove_absolute(ProjectSettings.globalize_path(SharedMap.KEY_FILE)); sh.me = {}; toast("You left the map.", 5.0); sh.refresh_now(); open_city()
+				else: toast("Not done: " + str(r), 6.0)))
+	drawer.visible = true
+
+func _use_key(txt: String) -> void:
+	var j = JSON.parse_string(txt.strip_edges())
+	if j is Dictionary and str(j.get("id", "")).length() == 36 and str(j.get("key", "")).length() >= 32:
+		main.shared.save_key(j); toast("This device can now change your city.", 5.0); main.shared.refresh_now(); open_city()
+	else: toast("That is not a city key.", 5.0)
+
+func _join(code: String, name_: String, owner: String, color: String) -> void:
+	var sh: SharedMap = main.shared
+	if name_.strip_edges().length() < 2 or owner.strip_edges() == "": toast("Give your city a name and your own name.", 5.0); return
+	sh.rpc_call("ag_join", {"p_invite": code.strip_edges(), "p_name": name_.strip_edges(), "p_owner": owner.strip_edges(), "p_color": color}, func(ok, r):
+		if not ok: toast(str(r), 8.0); return
+		sh.save_key(r)
+		toast("Welcome to the map! Your city is on plot %d." % int(r.slot) if int(r.slot) > 0 else "You are the capital of the map.", 8.0)
+		sh.refresh_now()
+		if int(r.slot) > 0: main.rig.fly_to(Vector3(SharedMap.center_of(int(r.slot)).x, 0, SharedMap.center_of(int(r.slot)).y), 330.0)
+		open_city())

@@ -13,6 +13,7 @@ var list: Array = []
 var by_key := {}
 var visible := true
 var focus := ""
+var node: Node3D
 var pulses: MultiMesh
 var pulse_state: Array = []
 var rng := RandomNumberGenerator.new()
@@ -29,7 +30,7 @@ func _end(e: String, idx: Dictionary) -> Vector3:
 	return Vector3(b.x - (14.0 if b.key == "aeroporto" else 0.0), y + b.y0, z)
 
 func build(data: Dictionary, idx: Dictionary) -> void:
-	var G := Node3D.new(); G.name = "Links"; root.add_child(G)
+	var G := Node3D.new(); G.name = "Links"; root.add_child(G); node = G
 	for l in data.links:
 		var ka: String = l.a.split(":")[0]; var kb: String = l.b.split(":")[0]
 		if not idx.has(ka) or not idx.has(kb): continue
@@ -55,6 +56,7 @@ func build(data: Dictionary, idx: Dictionary) -> void:
 			if not by_key.has(k): by_key[k] = []
 			by_key[k].append(rec)
 	# pulses: little lights travelling along the connections
+	if list.is_empty(): apply(); return
 	var n := 30 if OS.has_feature("mobile") else 60
 	pulses = MultiMesh.new(); pulses.transform_format = MultiMesh.TRANSFORM_3D; pulses.use_colors = true
 	pulses.mesh = Geo.sphere(0.32, 8); pulses.instance_count = n
@@ -101,6 +103,7 @@ func connected(key: String) -> Array:
 	return by_key.get(key, [])
 
 func step(dt: float) -> void:
+	if pulses == null or list.is_empty(): return
 	if not visible:
 		for i in range(pulse_state.size()): pulses.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ONE * 0.001), Vector3.ZERO))
 		return

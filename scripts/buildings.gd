@@ -20,6 +20,7 @@ const ARCH_NOTE := {"mall": "a store", "gift": "a giveaway centre", "hub": "a hu
 	"twist": "a twisted tower", "cityhall": "the city hall"}
 
 static func category(b: Dictionary) -> String:
+	if b.has("city_slot"): return str(b.category) if CATS.has(str(b.category)) else "app"
 	if b.key == "agentropolis": return "hall"
 	if b.ind: return "source"
 	if b.plat != "": return "version"
@@ -274,7 +275,9 @@ func build(b: Dictionary) -> Dictionary:
 	root.add_child(g)
 	var c := Geo.col(b.color)
 	var top := 10.0
-	if b.ind:
+	if b.has("city_slot"):
+		top = _guest(g, b, c, cc)
+	elif b.ind:
 		var n := maxi(1, int(b.conn))
 		var h := minf(36.0, 7.0 + n * 3.6)
 		var s := minf(13.5, 7.0 + n * 0.95)
@@ -331,6 +334,34 @@ func _car_park(g: Node3D) -> void:
 		if rng.randf() < 0.7:
 			Geo.add(g, Geo.box(1.5, 0.7, 3.0), Geo.mat(cols[rng.randi() % 5], 0.6, 0.3), Vector3(-4.5 + i * 3, 0.45, 6.6))
 			Geo.add(g, Geo.box(1.3, 0.5, 1.6), Geo.mat(0x0c0f13, 0.9, 0.1), Vector3(-4.5 + i * 3, 1.0, 6.4))
+
+## Forgets nodes of buildings that were taken away (a friend's city that changed).
+func prune() -> void:
+	spinners = spinners.filter(func(n): return is_instance_valid(n))
+	blinkers = blinkers.filter(func(n): return is_instance_valid(n))
+	cranes = cranes.filter(func(n): return is_instance_valid(n))
+
+## A building of a friend's city: drawn in this city's own style, with the look its owner picked.
+func _guest(g: Node3D, b: Dictionary, c: Color, cc: Color) -> float:
+	var w: float = b.pad[0]; var d: float = b.pad[1]; var h := float(b.h)
+	var s := clampf(minf(w, d) * 0.62, 4.0, 22.0)
+	var tint := c.lerp(Color("#8d9aa8"), 0.35)
+	match str(b.arch):
+		"tower":
+			tower(g, s, h, s * 0.9, tint, 0.6, Vector3.ZERO, {"style": rng.randi_range(0, 3)}, cc)
+			sign_text(g, b.name, c, Vector3(0, minf(3.2, h * 0.4), s * 0.45 + 0.08), 48)
+			return h
+		"house":
+			var wall := Geo.ground(7) if rng.randf() < 0.5 else Geo.ground(8, c.lerp(Color.WHITE, 0.55))
+			var hh := minf(h, 9.0)
+			Geo.add(g, Geo.box(s, hh, s * 0.8), wall, Vector3(0, hh / 2, 0))
+			var roof := Geo.mat(0x8a3b2a, 0.1, 0.8)
+			for sd in [-1, 1]:
+				Geo.add(g, Geo.box(s + 0.6, 0.3, s * 0.48), roof, Vector3(0, hh + s * 0.16, sd * s * 0.19), Vector3(sd * 0.62, 0, 0))
+			Geo.add(g, Geo.box(s * 0.16, 2.2, 0.1), Geo.mat(0x4a3020), Vector3(0, 1.1, s * 0.4 + 0.05), Vector3.ZERO, false)
+			sign_text(g, b.name, c, Vector3(0, 2.8, s * 0.4 + 0.08), 44)
+			return hh + s * 0.35
+	return arch(g, str(b.arch), s, h, c, b.name, 0.0, cc)
 
 ## The main buildings: each looks like what it is.
 func _main(g: Node3D, b: Dictionary, c: Color, cc: Color) -> float:

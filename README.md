@@ -20,6 +20,12 @@ The city of your projects and of Claude's agents at work, as a real 3D game made
   the request ready. No API key is needed.
 - **Releases:** when one of your apps publishes a new version, a plane with its name takes off.
 - **Updates itself:** new versions download in the background and install on the next start.
+- **A shared map with friends:** friends' cities sit next to this one, each on its own plot with a
+  coloured border, flag posts and a gate with its name wherever a road crosses into it. Everyone can
+  click any building to open its page or download its app; each friend changes only their own city
+  (and the projects others share with them). Press **My city** to join with an invite code, build
+  your city, import it from a file Claude makes for you, or invite a friend. See
+  **[docs/JOIN.md](docs/JOIN.md)**.
 
 ## Controls
 
