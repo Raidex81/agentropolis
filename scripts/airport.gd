@@ -9,8 +9,8 @@ extends Node3D
 
 const AREA := Rect2(-34, -150, 80, 258)        # the whole airport, around its point
 const RWY_X := 35.0; const RWY_W := 14.0; const RWY_N := -146.0; const RWY_S := 104.0
-const TWY_X := 18.0
-const STAND_X := 2.0
+const TWY_X := 19.0
+const STAND_X := 3.0
 const GATES := [-82.0, -54.0, -26.0]
 const CYCLE := 180.0
 
@@ -144,9 +144,10 @@ func _terminal() -> void:
 	# jet bridges to the stands, with a rotunda at the end
 	for g in GATES:
 		var gz: float = g - (-52.0)
-		Geo.add(T, Geo.box(7, 2.6, 2.6), Geo.mat(0xd2d8e0, 0.5, 0.4), Vector3(13.5, 4.6, gz))
-		Geo.add(T, Geo.cyl(1.8, 1.8, 3.2, 14), Geo.mat(0xb7c0cc, 0.5, 0.4), Vector3(17.5, 4.6, gz))
-		Geo.add(T, Geo.cyl(0.35, 0.35, 3.4, 8), Geo.mat(0x59606a, 0.6, 0.5), Vector3(17.5, 1.7, gz))
+		# beside the fuselage (its door), high enough for the service lane underneath
+		Geo.add(T, Geo.box(12.5, 2.6, 2.6), Geo.mat(0xd2d8e0, 0.5, 0.4), Vector3(16.2, 5.0, gz - 3.4))
+		Geo.add(T, Geo.cyl(1.8, 1.8, 3.2, 14), Geo.mat(0xb7c0cc, 0.5, 0.4), Vector3(22.6, 5.0, gz - 3.4))
+		Geo.add(T, Geo.cyl(0.35, 0.35, 3.8, 8), Geo.mat(0x59606a, 0.6, 0.5), Vector3(22.6, 1.9, gz - 3.4))
 		for sd in [-1, 1]: Geo.add(T, Geo.box(0.2, 0.2, 0.2), Geo.mat(0xff4040, 0, 0.5, 3), Vector3(10.2, 6.1, gz + sd * 1.2), Vector3.ZERO, false)
 
 func _tower() -> void:
@@ -165,7 +166,7 @@ func _tower() -> void:
 	Geo.add(bea, Geo.box(0.5, 0.5, 0.9), Geo.mat(0xffffff, 0, 0.3, 5), Vector3(0, 0, 0.5), Vector3.ZERO, false)
 	Geo.add(bea, Geo.box(0.5, 0.5, 0.9), Geo.mat(0x34ff6a, 0, 0.3, 5), Vector3(0, 0, -0.5), Vector3.ZERO, false)
 	spin.append([bea, 2.4])
-	var mast := Node3D.new(); mast.position = Vector3(-8, 0, 26); add_child(mast)
+	var mast := Node3D.new(); mast.position = Vector3(-30, 0, 24); add_child(mast)
 	Geo.add(mast, Geo.cyl(0.4, 0.6, 14, 10), Geo.mat(0xb8bec6, 0.7, 0.4), Vector3(0, 7, 0))
 	var radar := Node3D.new(); radar.position = Vector3(0, 14.6, 0); mast.add_child(radar)
 	Geo.add(radar, Geo.box(6, 1.4, 0.3), Geo.mat(0xe8ecf2, 0.6, 0.3), Vector3(0, 0.4, 0.3), Vector3(0.25, 0, 0))
@@ -204,11 +205,11 @@ func _service() -> void:
 	var ft := _vehicle("fire")
 	ft.position = Vector3(16, 0, 96); ft.rotation.y = PI / 2; add_child(ft)
 	# floodlight masts on the apron
-	for z in [-98.0, -40.0, 18.0]:
-		Geo.add(self, Geo.cyl(0.25, 0.35, 16, 8), Geo.mat(0x9aa1a8, 0.8, 0.4), Vector3(-8, 8, z))
-		Geo.add(self, Geo.box(2.6, 0.7, 1.2), Geo.mat(0xfff2d0, 0.2, 0.4, 3.5), Vector3(-8, 16.2, z), Vector3.ZERO, false)
+	for z in [-98.0, -40.0, -68.0]:
+		Geo.add(self, Geo.cyl(0.25, 0.35, 16, 8), Geo.mat(0x9aa1a8, 0.8, 0.4), Vector3(-12.8, 8, z))
+		Geo.add(self, Geo.box(1.2, 0.7, 2.6), Geo.mat(0xfff2d0, 0.2, 0.4, 3.5), Vector3(-12.2, 16.2, z), Vector3.ZERO, false)
 	# windsocks
-	for p in [Vector3(44, 0, -120), Vector3(44, 0, 80)]:
+	for p in [Vector3(24.8, 0, -120), Vector3(24.8, 0, 80)]:
 		Geo.add(self, Geo.cyl(0.1, 0.12, 6, 6), Geo.mat(0xdddddd, 0.6, 0.4), p + Vector3(0, 3, 0))
 		var s := Node3D.new(); s.position = p + Vector3(0, 5.8, 0); add_child(s)
 		var cone := Geo.add(s, Geo.cyl(0.25, 0.55, 3, 10), Geo.mat(0xff7a1a, 0, 0.7), Vector3(0, 0, -1.5), Vector3(PI / 2, 0, 0))
@@ -222,7 +223,7 @@ func _service() -> void:
 	var rng := RandomNumberGenerator.new(); rng.seed = 41
 	for row in range(4):
 		for i in range(6):
-			if rng.randf() < 0.82: spots.append(Transform3D(Basis(Vector3.UP, PI if row % 2 == 0 else 0.0), Vector3(-30 + i * 4.3, 0.02, 38 + row * 9 + (row / 2) * 22)))
+			if i < 4 and rng.randf() < 0.82: spots.append(Transform3D(Basis(Vector3.UP, PI if row % 2 == 0 else 0.0), Vector3(-27 + i * 3.2, 0.02, 38 + row * 9 + (row / 2) * 22)))
 	mm.instance_count = spots.size()
 	for i in range(spots.size()):
 		mm.set_instance_transform(i, spots[i]); mm.set_instance_color(i, cols[rng.randi() % cols.size()])
@@ -282,129 +283,282 @@ func _vehicle(kind: String) -> Node3D:
 		for sd in [-1, 1]: Geo.add(n, wheel, dark, Vector3(sd * W / 2, 0.32, x), Vector3(0, 0, PI / 2))
 	return n
 
-## A vehicle that drives round a closed loop of points, forever, at its own speed (a train of carts follows it).
-func _loop(kind: String, pts: Array, speed: float, off: float, trailer := "", n_trail := 0) -> Node3D:
-	var path := PackedVector2Array()
-	for p in pts: path.append(p)
-	path.append(path[0])
-	var L := 0.0
-	for i in range(1, path.size()): L += path[i - 1].distance_to(path[i])
+## Rounds the corners of a path (Chaikin), so whatever follows it turns smoothly.
+static func smooth_path(pts: Array, closed: bool, passes := 3, corner := 5.0) -> PackedVector3Array:
+	var raw: Array = []
+	for p in pts: raw.append(Vector3(p.x, 0, p.y) if p is Vector2 else p)
+	# long straight stretches get a point near each end, so the rounding stays at the corners
+	var cur: Array = []
+	var n0 := raw.size()
+	for i in range(n0 if closed else n0 - 1):
+		var a: Vector3 = raw[i]; var b: Vector3 = raw[(i + 1) % n0]
+		cur.append(a)
+		var L := a.distance_to(b)
+		if L > corner * 2.5:
+			cur.append(a.lerp(b, corner / L)); cur.append(a.lerp(b, 1.0 - corner / L))
+	if not closed: cur.append(raw[n0 - 1])
+	for k in range(passes):
+		var out: Array = []
+		var n := cur.size()
+		if not closed: out.append(cur[0])
+		for i in range(n if closed else n - 1):
+			var a: Vector3 = cur[i]; var b: Vector3 = cur[(i + 1) % n]
+			out.append(a.lerp(b, 0.25)); out.append(a.lerp(b, 0.75))
+		if not closed: out.append(cur[n - 1])
+		cur = out
+	var res := PackedVector3Array(cur)
+	if closed: res.append(cur[0])
+	return res
+
+static func path_len(p: PackedVector3Array) -> PackedFloat32Array:
+	var acc := PackedFloat32Array([0.0])
+	for i in range(1, p.size()): acc.append(acc[i - 1] + p[i - 1].distance_to(p[i]))
+	return acc
+
+## Point and direction at distance s along a path.
+static func at(p: PackedVector3Array, acc: PackedFloat32Array, s: float) -> Array:
+	s = clampf(s, 0.0, acc[acc.size() - 1])
+	var lo := 0; var hi := acc.size() - 1
+	while hi - lo > 1:
+		var mid := (lo + hi) / 2
+		if acc[mid] <= s: lo = mid
+		else: hi = mid
+	var d := maxf(0.0001, acc[hi] - acc[lo])
+	var pos := p[lo].lerp(p[hi], (s - acc[lo]) / d)
+	return [pos, (p[hi] - p[lo]).normalized()]
+
+# ---------- ground vehicles: they keep to their lanes and stop for anything in front of them ----------
+## A vehicle (with trailers) going round a closed loop of lanes, forever.
+func _loop(kind: String, pts: Array, speed: float, start: float, trailer := "", n_trail := 0) -> Node3D:
+	var path := smooth_path(pts, true)
+	var acc := path_len(path)
 	var v := _vehicle(kind); add_child(v)
-	movers.append({"node": v, "pts": path, "len": L, "speed": speed, "off": off, "lag": 0.0})
+	var m := {"node": v, "path": path, "acc": acc, "len": acc[acc.size() - 1], "vmax": speed, "v": 0.0, "s": fmod(start * speed, acc[acc.size() - 1]), "r": 2.2 if kind in ["tug", "follow"] else 3.4, "trail": []}
 	for k in range(n_trail):
 		var c := _vehicle(trailer); add_child(c)
-		movers.append({"node": c, "pts": path, "len": L, "speed": speed, "off": off, "lag": 3.0 + k * 2.9})
+		m.trail.append(c)
+	movers.append(m)
 	return v
 
-static func _along(path: PackedVector2Array, s: float) -> Array:
-	for i in range(1, path.size()):
-		var a := path[i - 1]; var b := path[i]
-		var d := a.distance_to(b)
-		if s <= d or i == path.size() - 1:
-			var p := a.lerp(b, clampf(s / maxf(d, 0.001), 0, 1))
-			return [p, atan2(b.x - a.x, b.y - a.y)]
-		s -= d
-	return [path[0], 0.0]
+## Everything a vehicle must not drive into: the planes (nose, tail, body and wings) and the other vehicles.
+func _obstacles() -> Array:
+	var out: Array = []
+	for pl in planes:
+		var n: Node3D = pl.node
+		if not n.visible or n.position.y > 3.0: continue
+		var b := Basis(Vector3.UP, n.rotation.y)
+		for c in [[Vector3(0, 0, 5.6), 1.8], [Vector3(0, 0, 1), 2.1], [Vector3(0, 0, -5.4), 2.0], [Vector3(5.0, 0, 0.6), 1.8], [Vector3(-5.0, 0, 0.6), 1.8], [Vector3(2.5, 0, 0.9), 1.8], [Vector3(-2.5, 0, 0.9), 1.8]]:
+			out.append([n.position + b * (c[0] as Vector3), float(c[1]), pl])
+		var tug: Node3D = pl.tug
+		out.append([tug.position, 1.3, tug])
+	for m in movers:
+		out.append([(m.node as Node3D).position, 1.5, m])
+		for c in m.trail: out.append([(c as Node3D).position, 1.2, m])
+	return out
+
+func _step_movers(dt: float) -> void:
+	var obs := _obstacles()
+	for m in movers:
+		var n: Node3D = m.node
+		var a: Array = at(m.path, m.acc, m.s)
+		var dir: Vector3 = a[1]
+		# look ahead: is anything in the way within the braking distance?
+		var look: float = 2.0 + float(m.v) * 1.0 + float(m.r) * 0.5
+		var blocked := false
+		var mi := movers.find(m)
+		for o in obs:
+			if is_same(o[2], m): continue
+			var d: Vector3 = (o[0] as Vector3) - n.position; d.y = 0
+			var ahead := d.dot(dir)
+			if ahead <= 0.0 or ahead > look + float(o[1]): continue
+			var side := absf(d.cross(dir).y)
+			if side >= float(o[1]) + 1.15: continue
+			# where two lanes cross, the vehicle listed first goes first; one behind another always waits
+			if o[2] is Dictionary and (o[2] as Dictionary).has("trail"):
+				var oi := movers.find(o[2])
+				var odir: Vector3 = at((o[2] as Dictionary).path, (o[2] as Dictionary).acc, (o[2] as Dictionary).s)[1]
+				if oi > mi and odir.dot(dir) < 0.5: continue
+			blocked = true
+			if OS.get_environment("AP_DEBUG") != "" and float(m.get("stuck", 0.0)) > 15.0 and Engine.get_process_frames() % 60 == 0:
+				print("AP mover ", mi, " at ", n.position, " blocked by ", (o[0] as Vector3), " r=", o[1], " ", (o[2] as Object).get_class() if o[2] is Object else ("mover %d" % movers.find(o[2]) if (o[2] as Dictionary).has("trail") else "plane"))
+			break
+		# never stuck for good: after a long wait it creeps on (two vehicles waiting for each other)
+		m["stuck"] = float(m.get("stuck", 0.0)) + dt if blocked else 0.0
+		if float(m.stuck) > 18.0: blocked = false
+		if float(m.stuck) > 22.0: m.stuck = 0.0
+		m["max_stuck"] = maxf(float(m.get("max_stuck", 0.0)), float(m.stuck))
+		var target: float = 0.0 if blocked else float(m.vmax)
+		m.v = move_toward(float(m.v), target, (6.0 if blocked else 1.6) * dt)
+		m.s = fmod(float(m.s) + float(m.v) * dt, float(m.len))
+		a = at(m.path, m.acc, m.s)
+		n.position = a[0]
+		var yaw := atan2((a[1] as Vector3).x, (a[1] as Vector3).z)
+		n.rotation.y = lerp_angle(n.rotation.y, yaw, minf(1.0, dt * 5.0))
+		# the trailers follow the same lane, one behind the other
+		var lag := 3.0
+		for c in m.trail:
+			var sc := fposmod(float(m.s) - lag, float(m.len))
+			var ac: Array = at(m.path, m.acc, sc)
+			(c as Node3D).position = ac[0]
+			(c as Node3D).rotation.y = lerp_angle((c as Node3D).rotation.y, atan2((ac[1] as Vector3).x, (ac[1] as Vector3).z), minf(1.0, dt * 5.0))
+			lag += 2.8
 
 # ---------- planes: push back, taxi, take off, fly away, come back, land, taxi in, park ----------
-## Key moments of one plane's day: [time, x, y, z, nose direction (x, z)]; positions in between are smooth.
-func _route(gz: float) -> Array:
-	var W := Vector2(-1, 0); var S := Vector2(0, 1); var N := Vector2(0, -1); var E := Vector2(1, 0)
-	var k: Array = []
-	k.append([0.0, STAND_X, 0, gz, W])
-	k.append([24.0, STAND_X, 0, gz, W])
-	k.append([33.0, 13.0, 0, gz, W])                    # pushed back by the tug
-	k.append([37.0, TWY_X, 0, gz + 5, S])               # turns onto the taxiway
-	k.append([37.0 + (96.0 - gz - 5) / 9.0, TWY_X, 0, 96.0, S])
-	var t: float = k[-1][0]
-	k.append([t + 4.0, RWY_X - 5, 0, 99.0, E])
-	k.append([t + 7.0, RWY_X, 0, 100.0, N])            # lined up, waits
-	k.append([t + 10.0, RWY_X, 0, 100.0, N])
-	k.append([t + 17.0, RWY_X, 0, 30.0, N])            # take-off roll
-	k.append([t + 21.0, RWY_X, 0, -40.0, N])
-	k.append([t + 26.0, RWY_X, 14, -130.0, N])         # airborne
-	k.append([t + 40.0, RWY_X, 120, -700.0, N])        # gone
-	k.append([100.0, RWY_X, 160, -1400.0, N])
-	k.append([102.0, RWY_X, 140, 1500.0, N])            # far to the south, on its way back
-	k.append([120.0, RWY_X, 60, 600.0, N])             # final approach
-	k.append([130.0, RWY_X, 3, 112.0, N])
-	k.append([132.0, RWY_X, 0, 84.0, N])               # touchdown
-	k.append([138.0, RWY_X, 0, 10.0, N])
-	k.append([142.0, RWY_X, 0, -24.0, N])
-	k.append([145.0, RWY_X - 6, 0, -30.0, W])         # off the runway
-	k.append([147.0, TWY_X, 0, -30.0, S if gz > -30 else N])
-	k.append([147.0 + absf(gz - -30.0) / 8.0 + 0.5, TWY_X, 0, gz, S if gz > -30 else N])
-	k.append([CYCLE - 4.0, STAND_X, 0, gz, W])        # nose in at the gate
-	k.append([CYCLE, STAND_X, 0, gz, W])
-	return k
+## A plane's day as moves along rounded paths. Each move speeds up and slows down smoothly (no jumps in
+## speed), the nose follows the path (backwards when pushed back). Same clock on every screen.
+func _move(pts: Array, v0: float, vmax: float, v1: float, acc: float, reverse := false) -> Dictionary:
+	var path := smooth_path(pts, false)
+	var ac := path_len(path)
+	var L: float = ac[ac.size() - 1]
+	var vm := vmax
+	var d1 := (vm * vm - v0 * v0) / (2.0 * acc); var d3 := (vm * vm - v1 * v1) / (2.0 * acc)
+	if d1 + d3 > L:
+		vm = sqrt(maxf(0.0, (2.0 * acc * L + v0 * v0 + v1 * v1) / 2.0))
+		d1 = (vm * vm - v0 * v0) / (2.0 * acc); d3 = (vm * vm - v1 * v1) / (2.0 * acc)
+	var t1 := (vm - v0) / acc; var t3 := (vm - v1) / acc; var t2 := (L - d1 - d3) / maxf(vm, 0.01)
+	return {"kind": "move", "path": path, "acc": ac, "L": L, "v0": v0, "vm": vm, "v1": v1, "a": acc, "t1": t1, "t2": t2, "t3": t3, "d1": d1, "dur": t1 + t2 + t3, "rev": reverse}
 
-func _sample(route: Array, t: float) -> Array:
-	for i in range(1, route.size()):
-		var a: Array = route[i - 1]; var b: Array = route[i]
-		if t <= b[0]:
-			var u: float = 0.0 if b[0] <= a[0] else (t - a[0]) / (b[0] - a[0])
-			var take_off: bool = a[2] == 0 and b[2] > 0
-			var landing: bool = a[2] > 0 and b[2] == 0
-			var uu := u
-			if not take_off and not landing: uu = u * u * (3.0 - 2.0 * u)
-			var p := Vector3(lerpf(a[1], b[1], uu), lerpf(a[2], b[2], u * u if take_off else u), lerpf(a[3], b[3], uu))
-			var da: Vector2 = a[4]; var db: Vector2 = b[4]
-			var yaw := lerp_angle(atan2(da.x, da.y), atan2(db.x, db.y), clampf(u * 1.6, 0, 1))
-			var pitch := 0.0
-			if b[2] > a[2]: pitch = 0.18
-			elif b[2] < a[2] and b[2] > 0: pitch = -0.04
-			elif landing: pitch = 0.06 * (1.0 - u)
-			return [p, yaw, pitch, absf(p.z) > 1300 or absf(float(b[3]) - float(a[3])) > 2000]
-	return [Vector3(STAND_X, 0, GATES[0]), -PI / 2, 0.0, false]
+func _dist(m: Dictionary, t: float) -> float:
+	var a: float = m.a
+	if t < m.t1: return m.v0 * t + 0.5 * a * t * t
+	t -= m.t1
+	if t < m.t2: return m.d1 + m.vm * t
+	t -= m.t2
+	return m.d1 + m.vm * m.t2 + m.vm * t - 0.5 * a * t * t
 
+func _route(gz: float, total: float) -> Array:
+	var segs: Array = []
+	var V2 := func(x, z): return Vector3(x, 0, z)
+	segs.append({"kind": "hold", "dur": 20.0, "pos": V2.call(STAND_X, gz), "yaw": -PI / 2})
+	# pushed back by the tug, tail first, turning so the nose ends up facing south
+	segs.append(_move([V2.call(STAND_X, gz), V2.call(10, gz), V2.call(15, gz - 2), V2.call(17.6, gz - 6), V2.call(TWY_X, gz - 11)], 0.0, 1.6, 0.0, 0.35, true))
+	segs.append({"kind": "hold", "dur": 7.0})
+	# taxi south to the runway's end and line up facing north
+	segs.append(_move([V2.call(TWY_X, gz - 11), V2.call(TWY_X, 86), V2.call(TWY_X + 1.5, 94), V2.call(24, 99.5), V2.call(30, 101), V2.call(34.2, 99), V2.call(RWY_X, 94), V2.call(RWY_X, 92)], 0.0, 7.0, 0.0, 0.7))
+	segs.append({"kind": "hold", "dur": 5.0})
+	# take-off: speeding up along the runway, lifting off, climbing away to the north
+	segs.append(_move([Vector3(RWY_X, 0, 92), Vector3(RWY_X, 0, -20), Vector3(RWY_X, 0.5, -45), Vector3(RWY_X, 9, -110), Vector3(RWY_X, 45, -320), Vector3(RWY_X, 150, -900), Vector3(RWY_X, 210, -1500)], 0.0, 75.0, 75.0, 3.0))
+	segs.append({"kind": "hide", "dur": 12.0})
+	# back from the south: a long straight approach, touchdown, braking
+	segs.append(_move([Vector3(RWY_X, 160, 1600), Vector3(RWY_X, 60, 620), Vector3(RWY_X, 14, 220), Vector3(RWY_X, 3, 120), Vector3(RWY_X, 0, 86), Vector3(RWY_X, 0, 80)], 60.0, 60.0, 30.0, 1.2))
+	segs.append(_move([Vector3(RWY_X, 0, 80), Vector3(RWY_X, 0, -14)], 30.0, 30.0, 7.0, 4.6))
+	# off the runway and to the gate, nose in
+	var tin: Array = [V2.call(RWY_X, -14), V2.call(34.2, -24), V2.call(30, -29.5), V2.call(24, -30.6), V2.call(20, -30)]
+	if gz > -40.0:
+		tin.append_array([V2.call(15, -28.5), V2.call(10, gz - 0.5), V2.call(STAND_X + 3, gz), V2.call(STAND_X, gz)])
+	else:
+		tin.append_array([V2.call(TWY_X, -36), V2.call(TWY_X, gz + 12), V2.call(17, gz + 5), V2.call(13, gz + 0.8), V2.call(8, gz), V2.call(STAND_X, gz)])
+	segs.append(_move(tin, 7.0, 7.0, 0.0, 0.7))
+	# resting at the gate until the day starts over
+	var used := 0.0
+	for sg in segs: used += float(sg.dur)
+	segs.append({"kind": "hold", "dur": maxf(5.0, total - used)})
+	# when each move starts, and the heading a hold keeps
+	var t := 0.0; var last_yaw := -PI / 2; var last_pos: Vector3 = segs[0].pos
+	for sg in segs:
+		sg["t0"] = t; t += float(sg.dur)
+		if sg.kind == "move":
+			var e: Array = at(sg.path, sg.acc, sg.L)
+			last_pos = e[0]; var d: Vector3 = e[1]
+			last_yaw = atan2(d.x, d.z) + (PI if sg.rev else 0.0)
+		elif sg.kind == "hold" and not sg.has("pos"):
+			sg["pos"] = last_pos; sg["yaw"] = last_yaw
+		elif sg.kind == "hold":
+			last_pos = sg.pos; last_yaw = sg.yaw
+	return segs
+
+func _cycle_of(segs: Array) -> float:
+	var t := 0.0
+	for sg in segs: t += float(sg.dur)
+	return t
+
+## Where the plane is at time t of its day: [position, heading, pitch, hidden, segment index, distance].
+func _sample(segs: Array, t: float) -> Array:
+	for i in range(segs.size()):
+		var sg: Dictionary = segs[i]
+		if t > float(sg.t0) + float(sg.dur) and i < segs.size() - 1: continue
+		var lt := t - float(sg.t0)
+		if sg.kind == "hide": return [Vector3(RWY_X, 300, 2000), 0.0, 0.0, true, i, 0.0]
+		if sg.kind == "hold":
+			# the hold before the moves keeps the previous move's last heading
+			return [sg.pos, float(sg.yaw), 0.0, false, i, 0.0]
+		var s := _dist(sg, clampf(lt, 0.0, float(sg.dur)))
+		var a: Array = at(sg.path, sg.acc, s)
+		var b: Array = at(sg.path, sg.acc, s + 4.0)
+		var pos: Vector3 = a[0]
+		var d: Vector3 = (b[0] as Vector3) - pos
+		if d.length() < 0.01: d = a[1]
+		var yaw := atan2(d.x, d.z) + (PI if sg.rev else 0.0)
+		var pitch := atan2(d.y, Vector2(d.x, d.z).length())
+		if pos.y < 0.3 and pitch < 0.0: pitch = 0.0
+		return [pos, yaw, pitch, absf(pos.z) > 1300.0, i, s]
+	return [Vector3(STAND_X, 0, GATES[0]), -PI / 2, 0.0, false, 0, 0.0]
+
+const PLANE_CYCLE := 240.0
 func _planes() -> void:
 	var tails := [Color("#7b55d6"), Color("#2f6fd0"), Color("#1f9e8a"), Color("#d8a23a")]
-	var names: Array = []
-	for k in main.data.apps: names.append(str(main.data.apps[k].name))
 	for i in range(2):
 		var g: float = GATES[0] if i == 0 else GATES[2]
-		var p := bld._plane(self, Vector3(STAND_X, 0, g), tails[i], 1.7)
-		planes.append({"node": p, "route": _route(g), "off": i * CYCLE / 2.0})
+		var p := bld._plane(self, Vector3(STAND_X, 0, g), tails[i], 1.5)
+		var segs := _route(g, PLANE_CYCLE)
+		planes.append({"node": p, "segs": segs, "cycle": _cycle_of(segs), "off": 0.0 if i == 0 else 128.0, "gz": g})
 		var tug := _vehicle("tug"); add_child(tug)
 		planes[-1]["tug"] = tug
 	# a third plane stays at the middle gate, being loaded
-	var p3 := bld._plane(self, Vector3(STAND_X, 0, GATES[1]), tails[2], 1.7); p3.rotation.y = -PI / 2
+	var p3 := bld._plane(self, Vector3(STAND_X, 0, GATES[1]), tails[2], 1.5); p3.rotation.y = -PI / 2
+	planes.append({"node": p3, "segs": [], "cycle": 1.0, "off": 0.0, "gz": GATES[1], "tug": _parked_tug(GATES[1])})
 
-func _step_planes(now: float) -> void:
+func _parked_tug(gz: float) -> Node3D:
+	var t := _vehicle("tug"); add_child(t)
+	t.position = Vector3(STAND_X - 8.2, 0, gz); t.rotation.y = PI / 2
+	return t
+
+func _step_planes(now: float, dt: float) -> void:
 	for pl in planes:
-		var t := fmod(now + float(pl.off), CYCLE)
-		var s: Array = _sample(pl.route, t)
+		if (pl.segs as Array).is_empty(): continue
+		var t := fposmod(now + float(pl.off), float(pl.cycle))
+		var s: Array = _sample(pl.segs, t)
 		var n: Node3D = pl.node
 		n.visible = not s[3]
-		n.position = s[0]; n.rotation = Vector3(-float(s[2]), float(s[1]), 0)
-		# the pushback tug: at the nose while pushing, then it drives back to its spot
+		n.position = s[0]
+		var yaw := float(s[1])
+		n.rotation = Vector3(-float(s[2]), lerp_angle(n.rotation.y, yaw, minf(1.0, dt * 8.0)) if n.visible else yaw, 0)
+		# the pushback tug: at the nose while pushing; then it drives back to the stand and waits there
 		var tug: Node3D = pl.tug
-		var nose := Vector3(sin(float(s[1])), 0, cos(float(s[1]))) * 10.5
-		if t < 33.0:
-			tug.position = (s[0] as Vector3) + nose; tug.rotation.y = float(s[1]) + PI
+		var gz: float = pl.gz
+		var home := Vector3(STAND_X - 8.2, 0, gz)
+		var seg: int = s[4]
+		var nose := n.position + Vector3(sin(n.rotation.y), 0, cos(n.rotation.y)) * 8.2
+		if seg <= 1:
+			tug.position = nose; tug.rotation.y = n.rotation.y + PI
+		elif seg == 2:
+			# unhooked: back along the empty stand to its place by the terminal
+			var k := smooth((t - float(pl.segs[2].t0)) / float(pl.segs[2].dur))
+			var from: Vector3 = (pl.segs[1].path as PackedVector3Array)[-1] + Vector3(0, 0, 8.2)
+			var mid := Vector3(10, 0, gz + 1.5)
+			tug.position = from.lerp(mid, minf(1.0, k * 2.0)) if k < 0.5 else mid.lerp(home, (k - 0.5) * 2.0)
+			tug.rotation.y = lerp_angle(tug.rotation.y, -PI / 2, minf(1.0, dt * 4.0))
 		else:
-			var home := Vector3(-7, 0, float(pl.route[0][3]) + 9)
-			var k := clampf((t - 33.0) / 6.0, 0, 1)
-			var from := Vector3(12.0 - 10.5, 0, float(pl.route[0][3]))
-			tug.position = from.lerp(home, k); tug.rotation.y = PI / 2 if k < 1 else 0.0
+			tug.position = home; tug.rotation.y = lerp_angle(tug.rotation.y, PI / 2, minf(1.0, dt * 3.0))
 
-# ---------- people: passengers on the kerb, ground crew on the apron ----------
+static func smooth(x: float) -> float:
+	x = clampf(x, 0, 1); return x * x * (3.0 - 2.0 * x)
+
+# ---------- people: passengers on the kerb, ground crew beside the planes, never under them ----------
 func _people() -> void:
 	var pm: ArrayMesh = main.traffic._person_mesh()
 	crew = MultiMesh.new(); crew.transform_format = MultiMesh.TRANSFORM_3D; crew.use_colors = true; crew.use_custom_data = true; crew.mesh = pm
 	var rng := RandomNumberGenerator.new(); rng.seed = 77
 	var paths: Array = []
-	var kerb := [Vector2(-33.0, -88), Vector2(-33.0, -14)]
-	for i in range(18 if not low else 6): paths.append({"pts": kerb, "ping": true, "speed": 1.2 + rng.randf() * 0.5, "off": rng.randf() * 200, "col": Color.from_hsv(rng.randf(), 0.45, 0.75), "walk": 1.0})
+	for i in range(18 if not low else 6): paths.append({"pts": [Vector2(-33.0, -88 + rng.randf() * 4), Vector2(-33.0 + rng.randf() * 0.8, -14 - rng.randf() * 4)], "speed": 1.2 + rng.randf() * 0.5, "off": rng.randf() * 200, "col": Color.from_hsv(rng.randf(), 0.45, 0.75), "walk": 1.0})
 	for i in range(8 if not low else 3):
-		var cz := -30.0 + rng.randf() * 60
-		paths.append({"pts": [Vector2(-26, 44 + rng.randf() * 50), Vector2(-14, cz * 0.1 - 6)], "ping": true, "speed": 1.1 + rng.randf() * 0.4, "off": rng.randf() * 200, "col": Color.from_hsv(rng.randf(), 0.4, 0.7), "walk": 1.0})
+		paths.append({"pts": [Vector2(-30 + rng.randf() * 3, 36 + rng.randf() * 60), Vector2(-28 + rng.randf() * 10, 0)], "speed": 1.1 + rng.randf() * 0.4, "off": rng.randf() * 200, "col": Color.from_hsv(rng.randf(), 0.4, 0.7), "walk": 1.0})
 	for g in GATES:
-		for k in range(3 if not low else 1):
-			paths.append({"pts": [Vector2(-6, g + 4 + k), Vector2(6, g + 7 - k * 2)], "ping": true, "speed": 0.9 + rng.randf() * 0.4, "off": rng.randf() * 100, "col": Color("#ff7a1a"), "walk": 1.0})
-		# a marshaller in front of each stand, waving
-		paths.append({"pts": [Vector2(-8.5, g), Vector2(-8.5, g)], "ping": false, "speed": 0.0, "off": 0.0, "col": Color("#ff7a1a"), "walk": 0.0, "yaw": PI / 2})
-	for k in range(4): paths.append({"pts": [Vector2(-12 + k * 2, -132), Vector2(0 + k, -120)], "ping": true, "speed": 0.8, "off": k * 13.0, "col": Color("#2e7dd8"), "walk": 1.0})
+		# ground crew beside the nose (in front of the wing, clear of the fuselage) and a marshaller standing
+		for k in range(2 if not low else 1):
+			paths.append({"pts": [Vector2(-1.8 + k, g + 3.4), Vector2(0.6 + k, g + 6.4)], "speed": 0.7 + rng.randf() * 0.3, "off": rng.randf() * 100, "col": Color("#ff7a1a"), "walk": 1.0})
+		paths.append({"pts": [Vector2(STAND_X - 6.6, g + 4.6), Vector2(STAND_X - 6.6, g + 4.6)], "speed": 0.0, "off": 0.0, "col": Color("#ff7a1a"), "walk": 0.0, "yaw": PI / 2})
+	for k in range(4): paths.append({"pts": [Vector2(-2 + k * 1.2, -142), Vector2(3 + k, -116)], "speed": 0.8, "off": k * 13.0, "col": Color("#2e7dd8"), "walk": 1.0})
 	crew.instance_count = paths.size()
 	for i in range(paths.size()):
 		crew.set_instance_color(i, paths[i].col)
@@ -451,28 +605,26 @@ func build() -> void:
 	_hangar()
 	_service()
 	_planes()
-	# ground vehicles on their rounds
-	_loop("tug", [Vector2(-8, -98), Vector2(-8, 20), Vector2(-4, 20), Vector2(-4, -98)], 4.2, 0.0, "cart", 3)
-	_loop("fuel", [Vector2(14, 44), Vector2(-5, 40), Vector2(-5, -20), Vector2(-1, -60), Vector2(-5, -96), Vector2(10, -96), Vector2(14, -20)], 5.0, 60.0)
+	# ground vehicles on their own lanes: the service road by the terminal (north on one side, south on
+	# the other), the gaps between the stands (beside the wingtips, never under a wing) and the hangar apron.
+	# They brake for anything in front of them: a plane, a tug, another vehicle.
+	var N := -7.9; var S := -10.9
+	_loop("tug", [Vector2(N, 20), Vector2(N, -38.4), Vector2(8, -38.4), Vector2(10, -40), Vector2(8, -41.6), Vector2(S, -41.6), Vector2(S, 20)], 4.0, 0.0, "cart", 3)
+	_loop("fuel", [Vector2(N, 34), Vector2(N, -66.4), Vector2(8, -66.4), Vector2(10, -68), Vector2(8, -69.6), Vector2(S, -69.6), Vector2(S, 32), Vector2(-4, 43), Vector2(13, 41), Vector2(14, 33), Vector2(-2, 29)], 5.0, 20.0)
 	if not low:
-		_loop("catering", [Vector2(-6, -66), Vector2(8, -66), Vector2(8, -40), Vector2(-6, -40)], 2.5, 0.0)
-		_loop("follow", [Vector2(TWY_X, -136), Vector2(TWY_X, 92), Vector2(TWY_X + 2.5, 92), Vector2(TWY_X + 2.5, -136)], 7.0, 30.0)
-		_loop("bus", [Vector2(-31, 100), Vector2(-31, 31), Vector2(-12, 31), Vector2(-12, 100)], 5.0, 0.0)
-		_loop("tug", [Vector2(-4, -104), Vector2(-28, -104), Vector2(-28, -146), Vector2(-4, -146)], 3.0, 50.0)
+		_loop("catering", [Vector2(N, 0), Vector2(N, -96), Vector2(-6, -99.5), Vector2(4, -99.5), Vector2(6, -97.8), Vector2(4, -96), Vector2(S, -96), Vector2(S, 0)], 3.0, 0.0)
+		_loop("follow", [Vector2(43.5, -140), Vector2(43.5, 100), Vector2(45, 102), Vector2(45, -142)], 7.0, 30.0)
+		_loop("bus", [Vector2(-32.5, 100), Vector2(-32.5, 4), Vector2(-29, -1), Vector2(-17, -1), Vector2(-14, 4), Vector2(-14, 100)], 5.0, 0.0)
+		_loop("tug", [Vector2(-4, -106), Vector2(-28, -106), Vector2(-28, -110), Vector2(-4, -110)], 3.0, 10.0)
 		_people()
 
 func _process(dt: float) -> void:
 	if not is_visible_in_tree(): return
 	var now := _now()
-	_step_planes(now)
+	_step_planes(now, dt)
+	_step_movers(dt)
 	for m in movers:
-		var s := fmod(now * float(m.speed) + float(m.off) * float(m.speed) - float(m.lag), float(m.len))
-		if s < 0: s += float(m.len)
-		var a: Array = _along(m.pts, s)
-		var p: Vector2 = a[0]
 		var n: Node3D = m.node
-		n.position = Vector3(p.x, 0, p.y)
-		n.rotation.y = lerp_angle(n.rotation.y, float(a[1]), minf(1.0, dt * 6.0))
 		if n.has_node("Box"): n.get_node("Box").position.y = 0.75 + maxf(0.0, sin(now * 0.3)) * 2.6
 	for sp in spin:
 		var node: Node3D = sp[0]
@@ -487,5 +639,9 @@ func _process(dt: float) -> void:
 		node.visible = fmod(now + float(b[2]), float(b[1])) < float(b[1]) * 0.25
 	if lift: lift.position.y = 0.4 + (sin(now * 0.4) * 0.5 + 0.5) * 5.0
 	if crew: _step_people(now)
+	if OS.get_environment("AP_DEBUG") != "" and Engine.get_process_frames() % 600 == 0:
+		var st: Array = []
+		for m in movers: st.append("%s:%.0f" % [(m.node as Node3D).get_child(0).name, float(m.get("max_stuck", 0.0))])
+		print("AP stuck ", st)
 	board_t -= dt
 	if board_t <= 0: board_t = 20.0; _board_text()

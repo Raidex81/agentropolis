@@ -72,6 +72,15 @@ func screen(g: Node3D, w: float, h: float, pos: Vector3, tex: Texture2D = null, 
 	Geo.add(g, Geo.box(w + 0.4, h + 0.4, 0.25), Geo.mat(0x16181c, 0.6, 0.3), pos - Vector3(0, 0, 0.15))
 	return mi
 
+## A billboard that plays an app's promo video (app key from Feed.REPOS, or "__studio" for all of them in turn).
+## It stays hidden until that app has a promo.
+func promo_screen(g: Node3D, w: float, h: float, pos: Vector3, key: String, rot_y := 0.0) -> Node3D:
+	var holder := Node3D.new(); holder.position = pos; holder.rotation.y = rot_y; g.add_child(holder)
+	var mi := screen(holder, w, h, Vector3.ZERO, poster)
+	Geo.add(holder, Geo.box(w + 0.7, 0.3, 0.5), Geo.mat(0x2a2e35, 0.7, 0.3), Vector3(0, -h / 2 - 0.35, -0.1))
+	if root.get("promos") != null and root.promos != null: root.promos.attach(mi.material_override if mi.material_override else mi.mesh.surface_get_material(0), key, holder)
+	return holder
+
 func beacon(g: Node3D, pos: Vector3, c := Color(1, 0.15, 0.15)) -> void:
 	var b := Geo.add(g, Geo.sphere(0.22, 8), Geo.mat(c, 0, 0.5, 4.0, c), pos, Vector3.ZERO, false)
 	blinkers.append(b)
@@ -442,7 +451,7 @@ func _main(g: Node3D, b: Dictionary, c: Color, cc: Color) -> float:
 			return t5 + 3.5
 		"studio":
 			tower(g, 22, 9, 14, Color("#4a505c"), 0.35, Vector3(0, 0, -2), {"style": 1}, cc)
-			screen(g, 16, 9, Vector3(0, 14.2, 3.55), poster)
+			promo_screen(g, 16, 9, Vector3(0, 14.2, 3.55), "__studio")
 			for sd in [-1, 1]:
 				Geo.add(g, Geo.box(0.5, 9.2, 0.5), Geo.mat(0x2a2e35, 0.7, 0.3), Vector3(sd * 7, 9.2, 2.4))
 			sign_text(g, "PROMO STUDIO", Color("#ff9ad5"), Vector3(0, 7.9, 5.1), 80)

@@ -165,8 +165,8 @@ func riftgate(c: Color, cc: Color) -> float:
 	add(Geo.torus(4.6, 0.12, 64), Geo.mat(0xb18cff, 0, 0.5, 3.0), Vector3.ZERO, Vector3.ZERO, halo, false)
 	add(Geo.torus(3.4, 0.08, 64), Geo.mat(mag, 0, 0.5, 3.0), Vector3.ZERO, Vector3(0.35, 0, 0), halo, false)
 	spin(halo, Vector3.UP, 0.5)
-	# the promo poster on the left pylon, and the name on the dais
-	bld.screen(self, 4.4, 2.4, Vector3(-10.5, 9.2, 0.25), bld.poster)
+	# the promo video on big screens on both pylons, and the name on the dais
+	for sd in [-1, 1]: bld.promo_screen(self, 8.6, 4.62, Vector3(sd * 10.5, 15.5, 0.6), "riftgate", -sd * 0.12)
 	bld.sign_text(self, "RIFTGATE", Color("#c9a8ff"), Vector3(0, 3.35, 12.6), 120)
 	# floodlights on the corners of the plaza, pointing up
 	for p in [Vector3(-13.5, 0.9, 13.5), Vector3(13.5, 0.9, 13.5), Vector3(-13.5, 0.9, -13.5), Vector3(13.5, 0.9, -13.5)]:
@@ -207,7 +207,8 @@ func yliop(c: Color, cc: Color) -> float:
 		var u := fmod(now, 6.0) / 6.0
 		hinge.rotation.z = lerpf(0.2, PI - 0.2, smooth(u * 1.6)) if u < 0.75 else PI - 0.2)
 	# the red bookmark ribbon down the front of the tower
-	var rib := node(Vector3(1.2, 22.4, 2.6))
+	bld.promo_screen(self, 6.4, 3.44, Vector3(0, 16.2, 2.75), "daybook")
+	var rib := node(Vector3(3.3, 22.4, 2.6))
 	add(Geo.box(0.6, 7, 0.06), Geo.mat(0xc8232c, 0, 0.6), Vector3(0, -3.5, 0), Vector3.ZERO, rib)
 	swing(rib, Vector3(1, 0, 0), 0.06, 1.3)
 	# a giant fountain pen leaning on the tower, writing
@@ -287,6 +288,7 @@ func urgencias(c: Color, cc: Color) -> float:
 			var a: Vector2 = ecg[i - 1]; var b: Vector2 = ecg[i]
 			if x >= a.x and x <= b.x: y = lerpf(a.y, b.y, (x - a.x) / maxf(0.001, b.x - a.x))
 		blip.position = Vector3(x, 6.2 + y * 0.8, 2.2))
+	bld.promo_screen(self, 7.2, 3.9, Vector3(5.7, 18.5, -4.3), "urgencias-agora", PI / 2)
 	# the waiting-time board with a clock showing the real time
 	add(Geo.box(6.2, 3.4, 0.3), Geo.mat(0x0b0e14, 0.3, 0.4), Vector3(-5.6, 15.5, 0.0))
 	var bt := Airport._sign("URGÊNCIAS\nTEMPO DE ESPERA", Color("#ffd75e"), 40, 0.011); bt.position = Vector3(-6.4, 15.5, 0.17); add_child(bt)
@@ -376,6 +378,7 @@ func dune(c: Color, cc: Color) -> float:
 		add(Geo.cyl(1.8, 1.4, 0.8, 8), Geo.mat(stone.darkened(0.15), 0.1, 0.85), p + Vector3(0, 6.9, 0))
 	for seg in [[Vector3(-8, 0, -3.2), 0.0, 9.6], [Vector3(-3.2, 0, -8), PI / 2, 9.6]]:
 		add(Geo.box(0.9, 3.4, seg[2]), Geo.mat(stone, 0.1, 0.85), (seg[0] as Vector3) + Vector3(0, 2.3, 0), Vector3(0, seg[1], 0))
+	bld.promo_screen(self, 5.4, 2.9, Vector3(-3.2, 9.5, 0.4), "dune-companion")
 	# the sandworm swimming through the sand: a ring of segments rolling, only its back above the dunes
 	var worm := node(Vector3(4.5, -3.2, 3.0))
 	worm.rotation.y = 0.6

@@ -36,6 +36,8 @@ var edit_btn: Button
 var req_btn: Button
 var wide := false
 var scale_ui := 1.0
+var top_flow: HFlowContainer
+var narrow := false
 
 const BG := Color(0.05, 0.08, 0.14, 0.92)
 const LINE := Color(0.11, 0.29, 0.39)
@@ -65,11 +67,14 @@ func _btn(t: String) -> Button:
 
 func setup(m: Node, d: Dictionary, index: Dictionary) -> void:
 	main = m; data = d; idx = index
-	scale_ui = 1.35 if OS.has_feature("mobile") else 1.0
+	# on a phone everything is scaled by the screen's density, so text is as big as in other phone apps
+	scale_ui = clampf(DisplayServer.screen_get_dpi() / 165.0, 1.6, 3.0) if OS.has_feature("mobile") else 1.0
 	var vp := get_viewport().get_visible_rect().size
 	# --- top bar
 	top = PanelContainer.new(); top.add_theme_stylebox_override("panel", _panel(16)); top.position = Vector2(14, 12); add_child(top)
-	var hb := HBoxContainer.new(); hb.add_theme_constant_override("separation", 10); top.add_child(hb)
+	# the bar wraps onto more rows when the screen is narrow (a phone held upright)
+	var hb := HFlowContainer.new(); hb.add_theme_constant_override("h_separation", int(10 * scale_ui)); hb.add_theme_constant_override("v_separation", int(6 * scale_ui)); top.add_child(hb)
+	top_flow = hb
 	var tb := VBoxContainer.new(); hb.add_child(tb)
 	var title := HBoxContainer.new(); tb.add_child(title)
 	title.add_child(_lbl("Agentropolis", 22, INK, true, false))
@@ -81,7 +86,7 @@ func setup(m: Node, d: Dictionary, index: Dictionary) -> void:
 	search.text_changed.connect(_on_search)
 	search.text_submitted.connect(_submit)
 	info_btn = _btn("Info view"); info_btn.toggle_mode = true; hb.add_child(info_btn)
-	info_btn.toggled.connect(func(on): toggle_info.emit(on))
+	info_btn.toggled.connect(func(on): toggle_info.emit(on); _layout())
 	links_btn = _btn("Connections"); links_btn.toggle_mode = true; links_btn.button_pressed = true; hb.add_child(links_btn)
 	links_btn.toggled.connect(func(on): toggle_links.emit(on))
 	city_btn = _btn("My city"); hb.add_child(city_btn)
@@ -131,7 +136,7 @@ func setup(m: Node, d: Dictionary, index: Dictionary) -> void:
 	minimap.gui_input.connect(_on_minimap)
 	# --- hover card
 	tip = PanelContainer.new(); tip.add_theme_stylebox_override("panel", _panel(10)); tip.visible = false; tip.mouse_filter = Control.MOUSE_FILTER_IGNORE; add_child(tip)
-	tip_label = RichTextLabel.new(); tip_label.bbcode_enabled = true; tip_label.fit_content = true; tip_label.custom_minimum_size = Vector2(280, 0); tip_label.scroll_active = false
+	tip_label = RichTextLabel.new(); tip_label.bbcode_enabled = true; tip_label.fit_content = true; tip_label.custom_minimum_size = Vector2(280 * scale_ui, 0); tip_label.scroll_active = false
 	tip_label.mouse_filter = Control.MOUSE_FILTER_IGNORE; tip_label.add_theme_font_size_override("normal_font_size", int(14 * scale_ui)); tip_label.add_theme_font_size_override("bold_font_size", int(16 * scale_ui))
 	tip.add_child(tip_label)
 	# --- drawer
@@ -145,6 +150,12 @@ func setup(m: Node, d: Dictionary, index: Dictionary) -> void:
 	var ts := _panel(12); ts.border_color = Color(1, 0.7, 0.28); toast_label.add_theme_stylebox_override("normal", ts); add_child(toast_label)
 	get_viewport().size_changed.connect(_layout)
 	_layout()
+
+## Empties the side panel at once: the old texts are taken out before the new ones go in.
+func _clear_body() -> void:
+	for ch in d_body.get_children():
+		d_body.remove_child(ch); ch.queue_free()
+	d_body.queue_sort()
 
 ## A tick box you can always see on the dark panels.
 static var _tick_off: ImageTexture
@@ -173,13 +184,38 @@ func _swatch(c: Color) -> ImageTexture:
 
 func _layout() -> void:
 	var vp := get_viewport().get_visible_rect().size
-	legend.position = Vector2(14, vp.y - legend.get_combined_minimum_size().y - 14)
+	narrow = vp.x / scale_ui < 900.0
+	var m := 8.0 if narrow else 14.0
+	# the top bar: as wide as its buttons need, never wider than the room left by the minimap
+	minimap.visible = not narrow
+	var room := vp.x - 2 * m - ((minimap.size.x + 14) if minimap.visible else 0.0)
+	var nat := 0.0
+	for ch in top_flow.get_children():
+		if (ch as Control).visible: nat += (ch as Control).get_combined_minimum_size().x + 10 * scale_ui
+	top.position = Vector2(m, m)
+	top.size = Vector2(minf(nat + 34, room), 0)
+	_layout_rest()
+	# the bar's height is known once its buttons have wrapped: place the rest again then
+	if not top.resized.is_connected(_layout_rest): top.resized.connect(_layout_rest)
+
+func _layout_rest() -> void:
+	var vp := get_viewport().get_visible_rect().size
+	var m := 8.0 if narrow else 14.0
+	var below := top.position.y + maxf(top.size.y, top.get_combined_minimum_size().y) + 8
+	results.position = Vector2(m, below)
+	# the "what is what" box: always on a computer; on a phone only with Info view on
+	legend.visible = not narrow or info_btn.button_pressed
+	legend.position = Vector2(m, vp.y - legend.get_combined_minimum_size().y - m)
 	minimap.position = Vector2(vp.x - minimap.size.x - 14, 12)
-	var w := minf((680.0 if wide else 420.0) * scale_ui, vp.x - 28)
-	drawer.size = Vector2(w, vp.y - minimap.size.y - 40)
-	drawer.position = Vector2(vp.x - w - 14, minimap.size.y + 24)
-	toast_label.custom_minimum_size = Vector2(minf(640, vp.x - 40), 0)
-	toast_label.position = Vector2((vp.x - toast_label.custom_minimum_size.x) / 2, 100 * scale_ui)
+	if narrow:
+		drawer.size = Vector2(vp.x - 2 * m, vp.y - below - m)
+		drawer.position = Vector2(m, below)
+	else:
+		var w := minf((680.0 if wide else 420.0) * scale_ui, vp.x - 28)
+		drawer.size = Vector2(w, vp.y - minimap.size.y - 40)
+		drawer.position = Vector2(vp.x - w - 14, minimap.size.y + 24)
+	toast_label.custom_minimum_size = Vector2(minf(640 * scale_ui, vp.x - 2 * m), 0)
+	toast_label.position = Vector2((vp.x - toast_label.custom_minimum_size.x) / 2, below + 4)
 
 func _process(dt: float) -> void:
 	_step_fps(dt)
@@ -283,7 +319,7 @@ func open(key: String, agents: Array, conns: Array) -> void:
 		wide = false; _layout()
 	var b: Dictionary = idx[key]
 	cur_b = b
-	for ch in d_body.get_children(): ch.queue_free()
+	_clear_body()
 	if b.has("city_slot"):
 		_open_guest(key, b, conns)
 		drawer.visible = true; tip.visible = false
@@ -564,7 +600,7 @@ func open_settings() -> void:
 	cur = "__settings"; cur_b = {}
 	if wide:
 		wide = false; _layout()
-	for ch in d_body.get_children(): ch.queue_free()
+	_clear_body()
 	_head("This device", "Settings")
 	d_body.add_child(_lbl("Graphics quality", 18, INK, true))
 	d_body.add_child(_lbl("Lower it if the city feels slow; raise it for sharper shadows, reflections and smoother edges.", 14, MUTE))
@@ -597,7 +633,7 @@ func open_city() -> void:
 	cur = "__city"; cur_b = {}
 	if wide:
 		wide = false; _layout()
-	for ch in d_body.get_children(): ch.queue_free()
+	_clear_body()
 	_head("The shared map", "My city")
 	d_body.add_child(_lbl("Friends' cities sit next to this one, each on the same land as the capital (600 × 400 m) with a coloured border. You change only your own city, and the projects others share with you.", 14, MUTE))
 	d_body.add_child(_lbl(("%d cities on the map." % sh.cities.size()) if sh.online or sh.mock != "" else "Connecting to the map…", 14, WARM))
@@ -824,7 +860,7 @@ func open_requests() -> void:
 	var sh: SharedMap = main.shared
 	cur = "__req"; cur_b = {}
 	wide = true; _layout()
-	for ch in d_body.get_children(): ch.queue_free()
+	_clear_body()
 	_head("Between cities", "Requests")
 	var inbox: Array = sh.inbox
 	var picks := []   # [request, item index or -1, CheckBox]

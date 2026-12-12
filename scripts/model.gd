@@ -38,7 +38,9 @@ static func material(p: Dictionary, size := Vector3.ZERO) -> Array:
 	var col := _col(p.get("color"), Color.WHITE if GROUND_KIND.has(kind) else Color(0.75, 0.77, 0.8))
 	var emit := _num(p.get("emit"), 0, 8, 0)
 	var op := _num(p.get("opacity"), 0.05, 1, 1)
-	var two := bool(p.get("two_sided", false)) or str(p.get("shape", "")) in (["plane", "quad", "mesh"] if rules >= 2 else ["plane", "quad"])
+	# free-form meshes are always drawn from both sides: whichever way their triangles were listed
+	# (three.js or not), no face goes missing, so every screen shows the whole shape
+	var two := bool(p.get("two_sided", false)) or str(p.get("shape", "")) in ["plane", "quad", "mesh"]
 	var key := "%d|%s|%s|%.2f|%.2f|%s" % [rules, kind, col.to_html(), emit, op, two]
 	if _cache.has(key): return [key, _cache[key]]
 	var m: Material
@@ -241,7 +243,9 @@ static func build(g: Node3D, model: Dictionary, bld: Buildings, budget: Dictiona
 		if mesh == null: continue
 		if shape == "torus" and rules >= 2: xf = xf * Transform3D(Basis(Vector3.RIGHT, PI / 2), Vector3.ZERO)   # a torus stands up, facing +z (like three.js)
 		var nv := _verts(mesh)
-		if nv > int(budget.get("verts", 0)): continue
+		if nv > int(budget.get("verts", 0)):
+			budget["skipped"] = int(budget.get("skipped", 0)) + 1
+			continue
 		budget.verts -= nv
 		var mk: Array = material(p, mesh.get_aabb().size)
 		var key := "%s|%s" % [grp, mk[0]]

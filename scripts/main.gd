@@ -12,6 +12,7 @@ var traffic: Traffic
 var links: Links
 var ui: UI
 var feed: Feed
+var promos: Promos
 var shared: SharedMap
 var rig: CameraRig
 var labels := {}
@@ -49,6 +50,7 @@ func _ready() -> void:
 		b["top"] = 10.0
 		idx[b.key] = b
 	_environment()
+	promos = Promos.new(Feed.REPOS); promos.name = "Promos"; add_child(promos)
 	bld = Buildings.new(self)
 	world = World.new(self, data, bld)
 	world.build()
@@ -144,8 +146,16 @@ func apply_graphics() -> void:
 	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if l <= 2 else Viewport.SCREEN_SPACE_AA_DISABLED
 	vp.use_taa = l >= 3 and not mobile
 	# Low draws the 3D picture at 75 % of the screen and sharpens it back up (FSR): far fewer pixels to fill
-	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if l == 0 and not mobile else Viewport.SCALING_3D_MODE_BILINEAR
-	vp.scaling_3d_scale = 0.75 if l == 0 else 1.0
+	# fewer pixels to draw: Low draws the 3D picture smaller and sharpens it back up (FSR); phones have
+	# very dense screens, so they draw at a fraction of it at every level
+	if mobile:
+		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR
+		vp.scaling_3d_scale = [0.55, 0.7, 0.85, 1.0][l]
+		Engine.max_fps = 30 if l <= 1 else 60
+		sun.shadow_enabled = l >= 1
+	else:
+		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if l == 0 else Viewport.SCALING_3D_MODE_BILINEAR
+		vp.scaling_3d_scale = 0.75 if l == 0 else 1.0
 	vp.mesh_lod_threshold = [4.0, 2.0, 1.0, 0.5][l]
 	if traffic and traffic.mm_people: traffic.mm_people.visible_instance_count = int(traffic.mm_people.instance_count * [0.4, 0.7, 1.0, 1.0][l])
 
@@ -487,7 +497,12 @@ func _on_agents(rows: Array) -> void:
 				if capital_mine(): ui.toast("Claude is fixing a bug in %s: a fire truck is on its way." % idx[w[2]].name, 7.0)
 	for sm in smokes: sm.emitting = work + wait > 0
 	ui.set_status(stats_line(work, wait))
-	if ui.cur != "" and idx.has(ui.cur): ui.open(ui.cur, _agents_for(ui.cur), conns_of(ui.cur))
+	# the open panel is redrawn only when its building's agents changed (not every 20 seconds)
+	if ui.cur != "" and idx.has(ui.cur):
+		var sig := str(_agents_for(ui.cur))
+		if sig != _agents_sig: _agents_sig = sig; ui.open(ui.cur, _agents_for(ui.cur), conns_of(ui.cur))
+
+var _agents_sig := ""
 
 # ---------- sending a request to Claude (no API: Claude opens with the request ready) ----------
 func _send(key: String, text: String, special: String, extra: String, consent: bool) -> void:
@@ -502,7 +517,7 @@ func _send(key: String, text: String, special: String, extra: String, consent: b
 	elif special.begins_with("promo"):
 		var upd := special == "promo_update"
 		task = ("Update %s's promo video so it matches the app's latest version" if upd else "Make a new promo video for %s") % target.name
-		task += ", like Riftgate's: 30–45 seconds showing the real app (latest release, real screens of its main sections), smooth transitions, its logo, name and tagline, nothing you are not allowed to use. Save docs/promo/promo.mp4 (1280×720), docs/promo/promo-640.mp4 and docs/promo/poster.jpg in the app's repository, link it from the README, check it plays, then push."
+		task += ", like Riftgate's: 30–45 seconds showing the real app (latest release, real screens of its main sections), smooth transitions, its logo, name and tagline, nothing you are not allowed to use. Save docs/promo/promo.mp4 (1280×720), docs/promo/promo-640.mp4, docs/promo/poster.jpg and docs/promo/promo.ogv (silent Theora, 800×430, 24 fps, under 8 MB, for example: ffmpeg -i promo.mp4 -an -vf scale=800:430,fps=24 -c:v libtheora -q:v 7 promo.ogv — Agentropolis plays it on the app's billboards) in the app's repository, link it from the README, check it plays, then push."
 		kind = "promo"
 	else:
 		task = text
@@ -702,10 +717,11 @@ func _step_flights(dt: float) -> void:
 # ---------- test screenshots: run with  -- --shot=/path.png [--view=tx,tz,yaw,pitch,dist] [--info] [--open=key] ----------
 var _shot := ""
 var _shot_frames := 0
+var _open_later := ""
 func _shots(dt: float) -> void:
 	if _shot == "":
 		for a in OS.get_cmdline_user_args():
-			if a.begins_with("--shot="): _shot = a.substr(7); _shot_frames = 0
+			if a.begins_with("--shot="): _shot = a.substr(7); _shot_frames = 0; shared.instant = true
 			if a.begins_with("--view="):
 				var v := a.substr(7).split(",")
 				rig.target = Vector3(float(v[0]), 0, float(v[1])); rig.yaw = float(v[2]); rig.pitch = float(v[3]); rig.dist = float(v[4])
@@ -715,7 +731,7 @@ func _shots(dt: float) -> void:
 			if a.begins_with("--plane="): take_off(a.substr(8), "v9.9"); flights[-1].t = float(OS.get_environment("PLANE_T") if OS.get_environment("PLANE_T") != "" else "3")
 			if a == "--night": set_night(true)
 			if a == "--upd": ui.show_update("1.1.3")
-			if a.begins_with("--open="): open(a.substr(7))
+			if a.begins_with("--open="): _open_later = a.substr(7)
 			if a == "--settings": ui.open_settings()
 			if a == "--city": ui.open_city()
 			if a == "--edit": ui.edit_btn.button_pressed = true
@@ -732,6 +748,7 @@ func _shots(dt: float) -> void:
 		if _shot == "": _shot = "-"
 	if _shot != "-":
 		_shot_frames += 1
+		if _shot_frames == 30 and _open_later != "": open(_open_later)
 		if _shot_frames == 40:
 			get_viewport().get_texture().get_image().save_png(_shot)
 			print("shot saved ", _shot, "  fps=", Engine.get_frames_per_second(), "  draw calls=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME), "  objects=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME), "  prims=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME))

@@ -342,6 +342,7 @@ func _city_sig(c: Dictionary) -> String:
 
 var _more := false
 var jobs: Array = []        # [city id, its node, building] waiting to be built
+var instant := false        # screenshots for tests: build everything at once
 var _job_t0 := 0
 
 ## Builds friends' buildings for at most a few milliseconds per frame, so the city keeps moving
@@ -350,6 +351,7 @@ func _run_jobs() -> void:
 	if _job_t0 == 0: _job_t0 = Time.get_ticks_msec()
 	var t0 := Time.get_ticks_usec()
 	var slice := 9000 if OS.has_feature("mobile") else 6000
+	if instant: slice = 100000000
 	while not jobs.is_empty() and Time.get_ticks_usec() - t0 < slice:
 		var j: Array = jobs.pop_front()
 		var id: String = j[0]
@@ -359,6 +361,10 @@ func _run_jobs() -> void:
 		if anims_of.has(id): anims_of[id].append_array(b.get("anims", []))
 	if jobs.is_empty():
 		Trace.mark("friends' buildings built (spread over %d ms)" % (Time.get_ticks_msec() - _job_t0))
+		for b in main.data.buildings:
+			if b.get("budget") is Dictionary and int(b.budget.get("skipped", 0)) > 0 and not b.budget.get("told", false):
+				b.budget["told"] = true
+				Trace.mark("%s: %d shapes left out (too many for this device)" % [str(b.get("city_name", "")), int(b.budget.skipped)])
 		_job_t0 = 0
 		_more = true   # now the frontiers and the connection lines
 
@@ -454,7 +460,7 @@ static func _seg_hits(a: Vector2, b: Vector2, r: Rect2) -> bool:
 	return false
 
 ## Streets as single straight pieces joined at named crossings, the way the traffic drives them.
-func _traffic_roads(roads: Array) -> Array:
+func _traffic_roads(roads: Array, solid := []) -> Array:
 	var out: Array = []
 	var nk := func(p: Vector2) -> String: return "p:%d:%d" % [roundi(p.x), roundi(p.y)]
 	for r in roads:
@@ -463,6 +469,10 @@ func _traffic_roads(roads: Array) -> Array:
 		for i in range(1, pts.size()):
 			var a: Vector2 = pts[i - 1]; var b: Vector2 = pts[i]
 			if a.distance_to(b) < 1.0: continue
+			var through := false
+			for box in solid:
+				if _seg_hits(a, b, box): through = true; break
+			if through: continue
 			out.append({"pts": [[a.x, a.y], [b.x, b.y]], "ends": [nk.call(a), nk.call(b)], "drive": false, "street": "h"})
 	return out
 
@@ -582,7 +592,7 @@ func _draw_city(c: Dictionary) -> void:
 	# the buildings and objects, as the city made them
 	var ks: Array = []
 	var anims: Array = []
-	var budget := {"verts": 350000 if OS.has_feature("mobile") else 1200000, "lights": ([0, 4, 8, 8] if OS.has_feature("mobile") else [4, 12, 24, 32])[Settings.level()]}
+	var budget := {"verts": 900000 if OS.has_feature("mobile") else 4000000, "lights": ([0, 4, 8, 8] if OS.has_feature("mobile") else [4, 12, 24, 32])[Settings.level()]}
 	var pads := SurfaceTool.new(); pads.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var npads := 0
 	var land: Array = []
@@ -610,7 +620,13 @@ func _draw_city(c: Dictionary) -> void:
 	keys_of[c.id] = ks
 	anims_of[c.id] = anims
 	# life in the streets: its own cars, buses and people
-	var tr_roads := _traffic_roads(roads)
+	# cars and buses never drive through the city's buildings: stretches of road under one are left out
+	var solid: Array = []
+	for d in c.buildings:
+		if str(d.get("category", "")) == "decor": continue
+		var w := float(d.get("w", 10)); var dd := float(d.get("d", 10))
+		solid.append(Rect2(ctr.x + float(d.x) - w / 2 + 0.8, ctr.y + float(d.z) - dd / 2 + 0.8, maxf(0.5, w - 1.6), maxf(0.5, dd - 1.6)))
+	var tr_roads := _traffic_roads(roads, solid)
 	if tr_roads.size() >= 2:
 		var mobile := OS.has_feature("mobile")
 		var w := World.new(G, {"R": 0, "xMin": 0, "HALF": 0.0, "RIVER_X": 0.0}, null)

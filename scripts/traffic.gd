@@ -251,8 +251,12 @@ func step(dt: float) -> void:
 		if c.snap:
 			c.pos = p; c.yaw = pt[1]; c.snap = false
 		else:
-			c.pos = c.pos.lerp(p, minf(1.0, dt * 8.0))
-			c.yaw = lerp_angle(c.yaw, pt[1], minf(1.0, dt * 5.0))
+			# round the corners: the car eases towards its lane and points where it is really going
+			var before: Vector3 = c.pos
+			c.pos = c.pos.lerp(p, minf(1.0, dt * 4.5))
+			var mv: Vector3 = c.pos - before
+			var head: float = atan2(mv.x, mv.z) if mv.length() > 0.02 else float(pt[1])
+			c.yaw = lerp_angle(c.yaw, head, minf(1.0, dt * 6.0))
 		mm.set_instance_transform(c.i, Transform3D(Basis(Vector3.UP, c.yaw), c.pos + Vector3(0, 0.12, 0)))
 	# people
 	for i in range(people.size()):

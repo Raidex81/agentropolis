@@ -8,7 +8,7 @@ static var data := {}
 
 static func _load() -> void:
 	if not data.is_empty(): return
-	data = {"graphics": 1 if OS.has_feature("mobile") else 2, "fog": false, "fps": false}
+	data = {"graphics": 0 if OS.has_feature("mobile") else 2, "fog": false, "fps": false}
 	if FileAccess.file_exists(FILE):
 		var j = JSON.parse_string(FileAccess.get_file_as_string(FILE))
 		if j is Dictionary:
