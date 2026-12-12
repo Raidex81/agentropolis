@@ -177,6 +177,21 @@ static func sphere(r: float, seg := 16, hemi := false) -> SphereMesh:
 static func torus(r: float, tube: float, seg := 32) -> TorusMesh:
 	var m := TorusMesh.new(); m.inner_radius = r - tube; m.outer_radius = r + tube; m.rings = seg; m.ring_segments = 8; return m
 
+## On a phone, small things far from the camera are not drawn at all (each one costs a draw call):
+## the smaller it is, the sooner it goes. Big buildings and whole-city layers always stay.
+static func cull_small(n: Node) -> void:
+	if not (OS.has_feature("mobile") or OS.get_environment("CULL_TEST") != "") or n == null: return
+	for c in n.find_children("*", "GeometryInstance3D", true, false):
+		var g := c as GeometryInstance3D
+		if g is MultiMeshInstance3D or g.visibility_range_end > 0.0: continue
+		if g is Label3D:
+			g.visibility_range_end = 420.0; continue
+		var sz := g.get_aabb().size * g.global_transform.basis.get_scale()
+		var m := maxf(sz.x, maxf(sz.y, sz.z))
+		if m < 2.5: g.visibility_range_end = 120.0
+		elif m < 7.0: g.visibility_range_end = 240.0
+		elif m < 18.0: g.visibility_range_end = 420.0
+
 static func add(parent: Node3D, mesh: Mesh, material: Material, pos := Vector3.ZERO, rot := Vector3.ZERO, shadow := true) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh

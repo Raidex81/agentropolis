@@ -90,6 +90,9 @@ func _ready() -> void:
 	feed.released.connect(func(repo, tag): take_off(repo, tag))
 	feed.update_ready.connect(func(v): ui.show_update(v))
 	shared = SharedMap.new(self); shared.ui = ui; add_child(shared)
+	if mobile:
+		links.visible = false   # the connection lines cost a lot on a phone: off until Connections is pressed
+	Geo.cull_small.call_deferred(self)
 	Trace.mark("ready (first picture next)")
 	ui.set_status("%d buildings · %d connections · connecting to the city feed…" % [data.buildings.size(), links.list.size()])
 	ui.toast("Welcome to Agentropolis. Click a building to see what it is, or press Info view to colour the city by what each building does.", 8.0)
@@ -149,7 +152,8 @@ func apply_graphics() -> void:
 	# fewer pixels to draw: Low draws the 3D picture smaller and sharpens it back up (FSR); phones have
 	# very dense screens, so they draw at a fraction of it at every level
 	if mobile:
-		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR
+		# the phone app uses the light OpenGL renderer, which scales the picture with plain filtering
+		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 		vp.scaling_3d_scale = [0.55, 0.7, 0.85, 1.0][l]
 		Engine.max_fps = 30 if l <= 1 else 60
 		sun.shadow_enabled = l >= 1
@@ -266,6 +270,7 @@ func add_building(b: Dictionary) -> void:
 	idx[b.key] = b; data.buildings.append(b)
 	var r := bld.build(b)
 	b.top = r.top; b["node"] = r.node; b["mats"] = r.mats; b["cat"] = r.cat
+	if mobile: Geo.cull_small(r.node)
 	if b.get("decor", false): return   # trees, statues, fountains...: no name floating above them
 	_label(b)
 	_info_disc(b)

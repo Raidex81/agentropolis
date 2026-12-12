@@ -617,6 +617,7 @@ func build() -> void:
 		_loop("bus", [Vector2(-32.5, 100), Vector2(-32.5, 4), Vector2(-29, -1), Vector2(-17, -1), Vector2(-14, 4), Vector2(-14, 100)], 5.0, 0.0)
 		_loop("tug", [Vector2(-4, -106), Vector2(-28, -106), Vector2(-28, -110), Vector2(-4, -110)], 3.0, 10.0)
 		_people()
+	Geo.cull_small(self)
 
 func _process(dt: float) -> void:
 	if not is_visible_in_tree(): return

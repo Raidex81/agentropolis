@@ -361,6 +361,7 @@ func _run_jobs() -> void:
 		if anims_of.has(id): anims_of[id].append_array(b.get("anims", []))
 	if jobs.is_empty():
 		Trace.mark("friends' buildings built (spread over %d ms)" % (Time.get_ticks_msec() - _job_t0))
+		for id in nodes: Geo.cull_small(nodes[id])
 		for b in main.data.buildings:
 			if b.get("budget") is Dictionary and int(b.budget.get("skipped", 0)) > 0 and not b.budget.get("told", false):
 				b.budget["told"] = true

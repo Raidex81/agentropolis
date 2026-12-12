@@ -87,7 +87,7 @@ func setup(m: Node, d: Dictionary, index: Dictionary) -> void:
 	search.text_submitted.connect(_submit)
 	info_btn = _btn("Info view"); info_btn.toggle_mode = true; hb.add_child(info_btn)
 	info_btn.toggled.connect(func(on): toggle_info.emit(on); _layout())
-	links_btn = _btn("Connections"); links_btn.toggle_mode = true; links_btn.button_pressed = true; hb.add_child(links_btn)
+	links_btn = _btn("Connections"); links_btn.toggle_mode = true; links_btn.button_pressed = not OS.has_feature("mobile"); hb.add_child(links_btn)
 	links_btn.toggled.connect(func(on): toggle_links.emit(on))
 	city_btn = _btn("My city"); hb.add_child(city_btn)
 	city_btn.pressed.connect(func(): open_city())
