@@ -620,3 +620,134 @@ func security(c: Color, cc: Color) -> float:
 		spin(orb, Vector3.UP, 0.5 if k == 0 else -0.4)
 	bld.sign_text(self, "SECURITY", Color("#7fd8ff"), Vector3(0, 4.3, 7.3), 90)
 	return 27.0
+
+# =====================================================================
+# THE MONOLITH — restricted. A black slab under a golden shield, guarded day and night.
+# =====================================================================
+## A guard in black tactical gear with a rifle (the muzzle points along -z).
+func _guard(pos: Vector3, parent: Node3D = null, yaw := 0.0) -> Node3D:
+	var f := node(pos, parent); f.rotation.y = yaw
+	var suit := Geo.mat(0x15171c, 0.25, 0.6)
+	add(Geo.box(0.36, 0.8, 0.26), Geo.mat(0x1d2027, 0.2, 0.7), Vector3(0, 0.4, 0), Vector3.ZERO, f)          # legs
+	add(Geo.box(0.56, 0.72, 0.36), suit, Vector3(0, 1.15, 0), Vector3.ZERO, f)                                 # body armour
+	add(Geo.box(0.6, 0.3, 0.4), Geo.mat(0x2a2d33, 0.4, 0.5), Vector3(0, 1.3, 0), Vector3.ZERO, f)              # vest
+	add(Geo.sphere(0.2, 10), Geo.mat(0x0c0d10, 0.5, 0.35), Vector3(0, 1.72, 0), Vector3.ZERO, f)               # helmet
+	add(Geo.box(0.3, 0.07, 0.05), Geo.mat(0xffc24a, 0, 0.3, 3.5), Vector3(0, 1.72, -0.18), Vector3.ZERO, f, false)  # visor
+	add(Geo.box(0.09, 0.12, 1.0), Geo.mat(0x0a0b0d, 0.8, 0.3), Vector3(0.18, 1.18, -0.45), Vector3(-0.08, 0, 0), f)  # rifle
+	add(Geo.box(0.07, 0.2, 0.12), Geo.mat(0x0a0b0d, 0.8, 0.3), Vector3(0.18, 1.05, -0.3), Vector3.ZERO, f)
+	add(Geo.box(0.12, 0.12, 0.5), Geo.mat(0x14161a, 0.3, 0.6), Vector3(0.2, 1.2, -0.1), Vector3.ZERO, f)        # arms on the rifle
+	return f
+
+func _suv(pos: Vector3, yaw: float) -> void:
+	var v := node(pos); v.rotation.y = yaw
+	add(Geo.box(2.1, 1.1, 4.8), Geo.mat(0x08090b, 0.85, 0.15), Vector3(0, 0.95, 0), Vector3.ZERO, v)
+	add(Geo.box(1.95, 0.75, 2.9), Geo.mat(0x050608, 0.9, 0.05), Vector3(0, 1.85, 0.2), Vector3.ZERO, v)
+	for x in [-0.95, 0.95]:
+		for z in [-1.5, 1.6]:
+			add(Geo.cyl(0.42, 0.42, 0.3, 14), Geo.mat(0x111111, 0.2, 0.8), Vector3(x, 0.42, z), Vector3(0, 0, PI / 2), v)
+	for x in [-0.7, 0.7]:
+		add(Geo.box(0.35, 0.12, 0.05), Geo.mat(0xffffff, 0, 0.3, 3.0), Vector3(x, 1.15, -2.42), Vector3.ZERO, v, false)
+	blink(add(Geo.box(0.9, 0.12, 0.25), Geo.mat(0x3a7bff, 0, 0.3, 5.0), Vector3(0, 2.28, 0.6), Vector3.ZERO, v, false), 0.7, 0.5)
+
+func monolith(_c: Color, cc: Color) -> float:
+	var black := Geo.mat(0x050507, 0.95, 0.05)
+	var gold := Color("#e8c46a")
+	var goldm := Geo.mat(gold, 0.9, 0.15, 2.2, gold)
+	var granite := Geo.mat(0x0d0e12, 0.6, 0.22)
+	var wall := Geo.mat(0x16181d, 0.5, 0.45)
+	var red := Color("#ff2a2a")
+	# a black granite compound with gold inlays
+	add(Geo.box(36, 0.6, 36), granite, Vector3(0, 0.3, 0))
+	for k in range(3):
+		add(Geo.torus(9.5 + k * 3.2, 0.06, 64), Geo.mat(gold, 0.9, 0.2, 1.6, gold), Vector3(0, 0.62, 0), Vector3.ZERO, null, false)
+	# perimeter wall with a red laser line on top, open at the gate (front, +z)
+	for side in [[Vector3(0, 0, -17), Vector3(34, 0, 0)], [Vector3(-17, 0, 0), Vector3(0, 0, 34)], [Vector3(17, 0, 0), Vector3(0, 0, 34)]]:
+		var p: Vector3 = side[0]; var len: Vector3 = side[1]
+		var sz := Vector3(maxf(len.x, 0.8), 2.6, maxf(len.z, 0.8))
+		add(Geo.box(sz.x, sz.y, sz.z), wall, p + Vector3(0, 1.9, 0))
+		add(Geo.box(sz.x, 0.06, sz.z), glow(red, 0.9), p + Vector3(0, 3.35, 0), Vector3.ZERO, null, false)
+	for sd in [-1, 1]:
+		add(Geo.box(12.5, 2.6, 0.8), wall, Vector3(sd * 10.75, 1.9, 17))
+		add(Geo.box(12.5, 0.06, 0.8), glow(red, 0.9), Vector3(sd * 10.75, 3.35, 17), Vector3.ZERO, null, false)
+	# the gate: two pylons, a barrier arm that lifts now and then, a guard booth and the warning
+	for sd in [-1, 1]:
+		add(Geo.box(1.4, 5.5, 1.4), black, Vector3(sd * 4.3, 3.3, 17))
+		add(Geo.box(1.5, 0.12, 1.5), goldm, Vector3(sd * 4.3, 6.1, 17), Vector3.ZERO, null, false)
+		blink(add(Geo.sphere(0.18, 8), Geo.mat(red, 0, 0.3, 6.0), Vector3(sd * 4.3, 6.4, 17), Vector3.ZERO, null, false), 1.2, 0.5, sd * 0.3)
+	var arm := node(Vector3(-3.4, 1.4, 17.6))
+	add(Geo.box(6.6, 0.18, 0.18), Geo.mat(0xd8d8d8, 0.2, 0.5), Vector3(3.3, 0, 0), Vector3.ZERO, arm)
+	for i in range(3): add(Geo.box(0.7, 0.2, 0.2), Geo.mat(red, 0, 0.5, 1.5), Vector3(1.2 + i * 2.0, 0, 0), Vector3.ZERO, arm, false)
+	swing(arm, Vector3(0, 0, 1), 0.55, 0.12)
+	add(Geo.box(2.4, 2.8, 2.4), Geo.mat(0x1a1c22, 0.6, 0.3), Vector3(7.8, 2.0, 14.4))
+	add(Geo.box(2.42, 0.7, 2.42), Geo.mat(0x0d1a26, 0.9, 0.05, 0.8, Color("#2a6aff")), Vector3(7.8, 2.6, 14.4), Vector3.ZERO, null, false)
+	bld.sign_text(self, "RESTRICTED AREA", Color("#ff4a3a"), Vector3(0, 6.9, 17.8), 70)
+	bld.sign_text(self, "AUTHORISED PERSONNEL ONLY", Color("#e8c46a"), Vector3(0, 6.0, 17.8), 44)
+	# watchtowers on the four corners, searchlights sweeping the grounds
+	for p in [Vector3(-16, 0, -16), Vector3(16, 0, -16), Vector3(-16, 0, 16), Vector3(16, 0, 16)]:
+		add(Geo.cyl(0.55, 0.8, 9, 8), black, p + Vector3(0, 4.8, 0))
+		add(Geo.box(3.0, 2.0, 3.0), Geo.mat(0x101216, 0.7, 0.25), p + Vector3(0, 10.2, 0))
+		add(Geo.box(3.05, 0.6, 3.05), Geo.mat(0x0d1a26, 0.9, 0.05, 0.6, gold), p + Vector3(0, 10.4, 0), Vector3.ZERO, null, false)
+		add(Geo.box(3.4, 0.2, 3.4), goldm, p + Vector3(0, 11.3, 0), Vector3.ZERO, null, false)
+		_guard(p + Vector3(0, 11.4, 0), null, atan2(p.x, p.z))
+		var sl := node(p + Vector3(0, 11.6, 0)); sl.rotation.y = atan2(p.x, p.z)
+		add(Geo.cyl(0.25, 0.4, 0.6, 10), Geo.mat(0x22252b, 0.8, 0.3), Vector3(0, 0, 0), Vector3(PI / 2, 0, 0), sl)
+		var beam := add(Geo.cyl(0.3, 3.2, 22, 16), glow(Color("#fff2c8"), 0.09), Vector3(0, -6.5, -10), Vector3(-1.05, 0, 0), sl, false)
+		beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		swing(sl, Vector3.UP, 0.75, 0.35, p.x * 0.07 + p.z * 0.03)
+	# the stepped plinth
+	for k in range(4):
+		add(Geo.box(16 - k * 2.6, 0.7, 10 - k * 1.6), black, Vector3(0, 0.95 + k * 0.7, -1))
+		add(Geo.box(16 - k * 2.6 + 0.04, 0.05, 10 - k * 1.6 + 0.04), Geo.mat(gold, 0.9, 0.2, 1.8, gold), Vector3(0, 1.3 + k * 0.7, -1), Vector3.ZERO, null, false)
+	# THE MONOLITH: a mirror-black slab, gold light running up its edges
+	var H := 66.0; var W := 11.0; var D := 2.8; var base := 3.6
+	add(Geo.box(W, H, D), black, Vector3(0, base + H / 2, -1))
+	for x in [-W / 2, W / 2]:
+		for z in [-D / 2, D / 2]:
+			add(Geo.box(0.16, H, 0.16), Geo.mat(gold, 0.9, 0.2, 2.6, gold), Vector3(x, base + H / 2, -1 + z), Vector3.ZERO, null, false)
+	add(Geo.box(W + 0.3, 0.16, D + 0.3), Geo.mat(gold, 0.9, 0.2, 2.6, gold), Vector3(0, base + H, -1), Vector3.ZERO, null, false)
+	var seam := add(Geo.box(0.08, H - 4, D + 0.04), Geo.mat(gold, 0, 0.3, 1.2, gold), Vector3(0, base + H / 2, -1), Vector3.ZERO, null, false)
+	pulse(seam, 0.0, 1.0)
+	# a light scan sliding up the faces, again and again
+	var scan := add(Geo.box(W + 0.12, 0.5, D + 0.12), glow(gold, 0.55), Vector3(0, base, -1), Vector3.ZERO, null, false)
+	calls.append(func(now: float) -> void: scan.position.y = base + fmod(now * 6.0, H))
+	# three golden rings turning around it at different angles
+	for k in range(3):
+		var ring := node(Vector3(0, base + 16 + k * 19, -1)); ring.rotation = Vector3(0.28 * (k - 1), 0, 0.18 * (1 - k))
+		add(Geo.torus(10.5 - k * 1.2, 0.22, 96), goldm, Vector3.ZERO, Vector3.ZERO, ring, false)
+		for i in range(6):
+			var a := i * TAU / 6.0
+			add(Geo.box(0.9, 0.35, 0.35), Geo.mat(0xfff1c2, 0, 0.3, 4.0, gold), Vector3(cos(a) * (10.5 - k * 1.2), 0, sin(a) * (10.5 - k * 1.2)), Vector3(0, -a, 0), ring, false)
+		spin(ring, Vector3.UP, 0.35 * (1 if k % 2 == 0 else -1) * (1.0 + k * 0.25))
+	# the crown: a golden octahedron hovering above, and a beam into the sky
+	var crown := node(Vector3(0, base + H + 6.5, -1))
+	add(Geo.cyl(0.0, 2.6, 3.4, 4), goldm, Vector3(0, 1.7, 0), Vector3.ZERO, crown, false)
+	add(Geo.cyl(2.6, 0.0, 3.4, 4), goldm, Vector3(0, -1.7, 0), Vector3.ZERO, crown, false)
+	spin(crown, Vector3.UP, 0.8); bob(crown, 0.8, 0.9)
+	add(Geo.cyl(0.35, 0.9, 90, 16), glow(gold, 0.3), Vector3(0, base + H + 52, -1), Vector3.ZERO, null, false)
+	var light := OmniLight3D.new(); light.light_color = gold; light.light_energy = 3.0; light.omni_range = 26.0; light.position = Vector3(0, base + H + 6.5, -1); add_child(light)
+	# the shield of light over everything
+	var dome := add(Geo.sphere(17.5, 48, true), shader_mat(SHIELD, {"col": gold}), Vector3(0, 0.6, -0.5), Vector3.ZERO, null, false)
+	dome.scale = Vector3(1, 4.9, 1)
+	# armed agents: a patrol walking the inside of the wall, two at the gate, two by the slab
+	for k in range(2):
+		var patrol := node(Vector3(0, 0.6, 0))
+		for i in range(3):
+			var a := i * TAU / 3.0 + k * 0.6
+			var g := node(Vector3(cos(a) * (12.5 + k * 1.6), 0, sin(a) * (12.5 + k * 1.6)), patrol); g.rotation.y = -a
+			_guard(Vector3.ZERO, g, 0.0 if k == 0 else PI)
+		spin(patrol, Vector3.UP, 0.12 if k == 0 else -0.1)
+	for sd in [-1, 1]:
+		_guard(Vector3(sd * 2.6, 0.6, 18.6), null, PI)
+		_guard(Vector3(sd * 7.2, 3.4, 4.5), null, PI + sd * 0.4)
+	_suv(Vector3(-11.5, 0.6, 12.5), 0.0)
+	_suv(Vector3(11.5, 0.6, 9.5), 0.15)
+	# drones circling high, red lights blinking
+	for k in range(3):
+		var orb := node(Vector3(0, 28 + k * 14, -1)); orb.rotation = Vector3(0.2 * (k - 1), k, 0)
+		var dr := node(Vector3(15.5, 0, 0), orb)
+		add(Geo.box(1.0, 0.28, 1.0), Geo.mat(0x0c0d10, 0.7, 0.25), Vector3.ZERO, Vector3.ZERO, dr)
+		for r in [Vector3(0.65, 0.2, 0.65), Vector3(-0.65, 0.2, 0.65), Vector3(0.65, 0.2, -0.65), Vector3(-0.65, 0.2, -0.65)]:
+			add(Geo.cyl(0.36, 0.36, 0.03, 12), glow(Color("#9aa3b0"), 0.3), r, Vector3.ZERO, dr, false)
+		blink(add(Geo.sphere(0.11, 6), Geo.mat(red, 0, 0.4, 6.0), Vector3(0, -0.22, 0), Vector3.ZERO, dr, false), 0.6, 0.5, k * 0.2)
+		spin(orb, Vector3.UP, 0.45 - k * 0.12)
+	return base + H + 10.0

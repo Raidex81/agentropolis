@@ -34,6 +34,7 @@ func build() -> void:
 	_roads()
 	_river()
 	for b in data.buildings:
+		if b.get("retired", false): continue   # gone for good: its lot is ordinary city again
 		if b.key != "aeroporto":
 			mark(b.x, b.z, b.pad[0], b.pad[1])
 		else:
@@ -58,7 +59,7 @@ func _ground() -> void:
 func _pads() -> void:
 	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for b in data.buildings:
-		if b.key in ["riftgate", "aeroporto", "agentropolis", "supabase"] or b.y0 > 0: continue
+		if b.key in ["riftgate", "aeroporto", "agentropolis", "supabase", "monolith"] or b.y0 > 0 or b.get("retired", false): continue
 		Geo.quad_at(st, Vector2(b.x, b.z), b.pad[0], b.pad[1], 0.04)
 	Geo.add(root, Geo.commit(st), Geo.ground(3), Vector3.ZERO, Vector3.ZERO, false)
 
@@ -235,7 +236,7 @@ func _fill_city() -> void:
 		bx += BLOCK
 	# low buildings in the free corners of the smaller app lots
 	for b in data.buildings:
-		if b.sub or b.key == "aeroporto" or b.pad[0] > 22 or b.pad[1] > 22: continue
+		if b.sub or b.key == "aeroporto" or b.pad[0] > 22 or b.pad[1] > 22 or b.get("retired", false): continue
 		for q in [Vector2(-1, 1), Vector2(1, 1), Vector2(-1, -1), Vector2(1, -1)]:
 			var p := Vector2(b.x + q.x * 15.8, b.z + q.y * 15.8)
 			var taken := false

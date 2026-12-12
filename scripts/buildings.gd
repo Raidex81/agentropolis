@@ -384,7 +384,7 @@ func _guest(g: Node3D, b: Dictionary, c: Color, cc: Color) -> float:
 func _main(g: Node3D, b: Dictionary, c: Color, cc: Color) -> float:
 	var tint := c.lerp(Color("#8d9aa8"), 0.15)
 	match b.key:
-		"riftgate", "yliop", "urgencias", "dune", "seguranca", "fire", "agentropolis":
+		"riftgate", "yliop", "urgencias", "dune", "seguranca", "fire", "agentropolis", "monolith":
 			# the landmarks: each one shaped by what it does (scripts/landmarks.gd)
 			var lm := Landmark.new(self); lm.name = "Landmark"; g.add_child(lm)
 			match b.key:
@@ -394,6 +394,7 @@ func _main(g: Node3D, b: Dictionary, c: Color, cc: Color) -> float:
 				"dune": return lm.dune(c, cc)
 				"seguranca": return lm.security(c, cc)
 				"fire": return lm.fire(c, cc)
+				"monolith": return lm.monolith(c, cc)
 				_: return lm.city_hall(c, cc)
 		"dnd":
 			var t := arch(g, "fortress", 10, 9, c, b.name, 0, cc)

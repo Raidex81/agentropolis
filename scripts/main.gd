@@ -55,13 +55,18 @@ func _ready() -> void:
 	world = World.new(self, data, bld)
 	world.build()
 	Trace.mark("ground, streets and filler buildings")
+	var retired := {}   # capital buildings that are gone for good (their lot holds something else now)
 	for b in data.buildings:
 		var r := bld.build(b)
 		b.top = r.top; b["node"] = r.node; b["mats"] = r.mats; b["cat"] = r.cat
 		_label(b)
 		_info_disc(b)
+		if b.get("retired", false):
+			retired[b.key] = true; b["hidden"] = true; r.node.visible = false
+			if labels.has(b.key): labels[b.key].visible = false
 	Trace.mark("the capital's buildings")
 	links = Links.new(self)
+	links.hidden_keys = retired
 	links.build(data, idx)
 	traffic = Traffic.new(self, data, world)
 	var tc := Settings.traffic_counts(mobile)
@@ -292,6 +297,8 @@ func remove_building(key: String) -> void:
 var moved_signs := {}
 func set_moved(m: Dictionary) -> void:
 	var hide := {}
+	for b in data.buildings:
+		if b.get("retired", false): hide[b.key] = true
 	for k in m:
 		hide[k] = true
 		for b in data.buildings:
