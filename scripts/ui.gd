@@ -228,8 +228,9 @@ func _process(dt: float) -> void:
 		elif drawer.visible: close()
 
 func _restart_into_update() -> void:
-	# the new version is loaded at start by boot.gd
-	if not OS.has_feature("mobile"): OS.set_restart_on_exit(true, OS.get_cmdline_args())
+	# the new version is loaded at start by boot.gd; on Windows it first takes the old one's place
+	if main.feed and main.feed.has_swap(): main.feed.swap_on_exit(true)
+	elif not OS.has_feature("mobile"): OS.set_restart_on_exit(true, OS.get_cmdline_args())
 	get_tree().quit()
 
 ## A new version is downloaded: ask whether to update now or later (later = the next time the app opens).
