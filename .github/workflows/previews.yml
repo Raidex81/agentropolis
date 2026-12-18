@@ -1,0 +1,71 @@
+# Contact sheets of free CC0 materials (ambientCG) and a list of Poly Haven models, so the right
+# ones can be picked for the city. Commits them to tools/previews/ (ignored by Godot, not in the app).
+name: Texture previews
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  previews:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Contact sheets
+        run: |
+          set -e
+          pip install --quiet pillow
+          mkdir -p tools/previews && touch tools/previews/.gdignore
+          python3 - <<'PY'
+          import json, urllib.request, io, os
+          from PIL import Image, ImageDraw
+          UA = {"User-Agent": "Agentropolis"}
+          def get(url):
+              return urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=60).read()
+          out = open("tools/previews/index.txt", "w")
+          for q in ["facade", "road", "asphalt", "bark", "leaf", "foliage", "metal", "tiles", "concrete", "planks", "paving", "glass", "chainmail", "grate", "rust"]:
+              try:
+                  d = json.loads(get(f"https://ambientcg.com/api/v2/full_json?type=Material&q={q}&limit=60&include=previewData,downloadData"))
+              except Exception as e:
+                  out.write(f"{q}: ERROR {e}\n"); continue
+              items = d.get("foundAssets", [])
+              out.write(f"## {q}: {len(items)}\n")
+              thumbs = []
+              for a in items:
+                  aid = a.get("assetId")
+                  pv = a.get("previewImage", {})
+                  url = pv.get("256-PNG") or pv.get("256-JPG-242424") or next(iter(pv.values()), None)
+                  dls = []
+                  for cat in a.get("downloadFolders", {}).values():
+                      for c in cat.get("downloadFiletypeCategories", {}).values():
+                          for f in c.get("downloads", []):
+                              if "1K-JPG" in f.get("attribute", ""): dls.append(f.get("downloadLink") or f.get("fullDownloadPath"))
+                  out.write(f"{aid}\t{a.get('displayName','')}\t{url}\t{dls[:1]}\n")
+                  if url:
+                      try: thumbs.append((aid, Image.open(io.BytesIO(get(url))).convert("RGB").resize((200, 200))))
+                      except Exception as e: out.write(f"  thumb fail {e}\n")
+              if thumbs:
+                  cols = 8; rows = (len(thumbs) + cols - 1) // cols
+                  sheet = Image.new("RGB", (cols * 200, rows * 220), (30, 30, 30)); dr = ImageDraw.Draw(sheet)
+                  for i, (aid, im) in enumerate(thumbs):
+                      x, y = (i % cols) * 200, (i // cols) * 220
+                      sheet.paste(im, (x, y)); dr.text((x + 4, y + 203), aid, fill=(255, 255, 255))
+                  sheet.save(f"tools/previews/{q}.jpg", quality=80)
+          try:
+              m = json.loads(get("https://api.polyhaven.com/assets?t=models"))
+              with open("tools/previews/polyhaven_models.txt", "w") as f:
+                  for k, v in sorted(m.items()):
+                      f.write(f"{k}\t{v.get('name')}\t{','.join(v.get('categories', []))}\t{','.join(v.get('tags', []))}\n")
+          except Exception as e:
+              out.write(f"polyhaven models ERROR {e}\n")
+          PY
+          ls -la tools/previews
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add tools/previews
+          git commit -m "Texture previews (CC0 catalogues, not part of the app)" || echo "nothing new"
+          git pull --rebase && git push
