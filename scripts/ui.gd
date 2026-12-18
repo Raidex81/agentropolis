@@ -400,6 +400,7 @@ func open(key: String, agents: Array, conns: Array) -> void:
 		d_body.add_child(_lbl("Documentation", 16, INK, true))
 		d_body.add_child(_lbl("Nothing happens here until you press the button. Then Claude creates or updates this app's documentation, and only that.", 14, MUTE))
 		var go := _btn("Create or update the documentation"); go.pressed.connect(func(): send.emit(key, "", "docs", "", _consent())); d_body.add_child(go)
+	if key == "ideas" and owner_ok: _ideas_section()
 	if key == "studio" and owner_ok:
 		d_body.add_child(_lbl("Make a promo video", 16, INK, true))
 		var pickA := OptionButton.new(); pickA.add_theme_font_size_override("font_size", int(15 * scale_ui))
@@ -1068,6 +1069,51 @@ func open_requests() -> void:
 			var st2: String = {"new": "not read yet", "analysing": "being analysed", "accepted": "accepted", "partly": "partly accepted", "refused": "refused", "done": "done"}.get(str(r.status), str(r.status))
 			d_body.add_child(_lbl("· %s → %s: %s%s" % [r.title, r.to_owner, st2, (" — \"%s\"" % r.reply) if str(r.reply) != "" else ""], 13, MUTE))
 	drawer.visible = true
+
+## Which building an idea is about (its app), so an accepted idea goes to Claude from there.
+const IDEA_APPS := {"Riftgate": "riftgate", "Yliop": "yliop", "Urgências Agora": "urgencias", "Dune Companion": "dune", "Passo a Passo": "escola", "Agentropolis": "agentropolis"}
+
+## The Ideas Lab: new suggestions to accept (Claude starts on it at once), refuse or keep for later.
+func _ideas_section() -> void:
+	var sh: SharedMap = main.shared
+	if sh.ideas.is_empty(): sh.load_ideas()
+	var fresh: Array = sh.ideas.filter(func(x): return x.status == "new")
+	var kept: Array = sh.ideas.filter(func(x): return x.status == "archived")
+	var done: Array = sh.ideas.filter(func(x): return x.status in ["accepted", "refused"])
+	d_body.add_child(_lbl("New ideas (%d)" % fresh.size(), 18, INK, true))
+	if fresh.is_empty(): d_body.add_child(_lbl("Nothing new right now. The next ideas arrive on Wednesday.", 13, MUTE))
+	for it in fresh: _idea_card(it, true)
+	if not kept.is_empty():
+		d_body.add_child(_lbl("Kept for later (%d)" % kept.size(), 18, INK, true))
+		for it in kept: _idea_card(it, false)
+	if not done.is_empty():
+		d_body.add_child(_lbl("Decided (%d)" % done.size(), 16, INK, true))
+		for it in done:
+			var ok: bool = it.status == "accepted"
+			d_body.add_child(_lbl("%s  %s — %s" % ["✓" if ok else "✕", it.app, it.title], 13, Color("#7fe3a0") if ok else Color("#ff8a7a")))
+
+func _idea_card(it: Dictionary, is_new: bool) -> void:
+	var sh: SharedMap = main.shared
+	var box := VBoxContainer.new(); box.size_flags_horizontal = Control.SIZE_EXPAND_FILL; d_body.add_child(box)
+	box.add_child(_lbl(str(it.title), 16, INK, true))
+	box.add_child(_lbl("%s%s" % [it.app, (" · effort: " + str(it.effort)) if str(it.effort) != "" else ""], 12, WARM))
+	box.add_child(_lbl(str(it.body), 13, MUTE))
+	var row := HFlowContainer.new(); box.add_child(row)
+	var acc := _btn("Accept: Claude starts now"); row.add_child(acc)
+	var ref := _btn("Refuse"); ref.flat = true; row.add_child(ref)
+	var id := str(it.id)
+	acc.pressed.connect(func():
+		sh.set_idea(id, "accepted", func():
+			var bk: String = IDEA_APPS.get(str(it.app), "ideas")
+			if not idx.has(bk): bk = "ideas"
+			var text := "Ideas Lab suggestion I accepted for %s — please implement it now.\n\n%s\n%s%s\n\nRead the app's code first, build it, test it, and release it the usual way (silent update)." % [it.app, it.title, it.body, ("\n(Estimated effort: %s)" % it.effort) if str(it.effort) != "" else ""]
+			send.emit(bk, text, "", "", false)
+			main.open("ideas")))
+	ref.pressed.connect(func(): sh.set_idea(id, "refused", func(): main.open("ideas")))
+	if is_new:
+		var later := _btn("Keep for later"); later.flat = true; row.add_child(later)
+		later.pressed.connect(func(): sh.set_idea(id, "archived", func(): main.open("ideas")))
+	box.add_child(HSeparator.new())
 
 const OPEN_STATES := ["new", "analysing"]
 const STATE_NAMES := {"new": "not read yet", "analysing": "being analysed", "accepted": "accepted and applied", "partly": "partly accepted", "refused": "refused", "done": "done"}

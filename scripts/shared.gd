@@ -202,7 +202,7 @@ func _process(dt: float) -> void:
 	clock += dt
 	if not me.is_empty() and mock == "":
 		req_t -= dt
-		if req_t <= 0: req_t = 60.0; load_requests()
+		if req_t <= 0: req_t = 60.0; load_requests(); _idea_tick()
 	for tr in traffics.values(): tr.step(dt)
 	var now := fmod(Time.get_unix_time_from_system(), 86400.0)
 	for a in anims_of.values(): CityModel.step(a, now)
@@ -1003,6 +1003,43 @@ func my_city() -> Dictionary:
 func can_edit(b: Dictionary) -> bool:
 	if me.is_empty() or not b.has("city_id"): return false
 	return str(b.city_id) == str(me.id) or (b.shared_with as Array).has(str(me.id))
+
+## The Ideas Lab's suggestions for the capital's apps (only the capital's owner reads and decides them).
+var ideas: Array = []
+var _idea_t := 0
+var _ideas_sig := ""
+func _idea_tick() -> void:
+	_idea_t -= 1
+	if _idea_t <= 0: _idea_t = 5; load_ideas()   # every 5 minutes
+
+func load_ideas(then := Callable()) -> void:
+	if me.is_empty() or int(me.get("slot", -1)) != 0: return
+	rpc_call("ag_ideas", {"p_city": me.id, "p_key": me.key}, func(ok, r):
+		if not ok or not (r is Array): return
+		ideas = r
+		var fresh := ideas.filter(func(x): return x.status == "new")
+		# a new batch: say so once, and the Ideas Lab's panel has them
+		var seen: Array = []
+		if FileAccess.file_exists("user://ideas_seen.json"):
+			var j = JSON.parse_string(FileAccess.get_file_as_string("user://ideas_seen.json"))
+			if j is Array: seen = j
+		var unseen := fresh.filter(func(x): return not seen.has(str(x.id)))
+		if not unseen.is_empty():
+			ui.toast("Ideas Lab: %d new idea%s for your apps. Click the Ideas Lab to accept, refuse or keep them for later." % [unseen.size(), "" if unseen.size() == 1 else "s"], 9.0)
+			var f := FileAccess.open("user://ideas_seen.json", FileAccess.WRITE)
+			if f: f.store_string(JSON.stringify(ideas.map(func(x): return str(x.id))))
+		var sig := JSON.stringify(ideas)
+		if sig != _ideas_sig:
+			_ideas_sig = sig
+			if ui.cur == "ideas": main.open("ideas")
+		if then.is_valid(): then.call())
+
+func set_idea(id: String, status: String, then: Callable) -> void:
+	rpc_call("ag_idea_set", {"p_city": me.id, "p_key": me.key, "p_id": id, "p_status": status}, func(ok, r):
+		if not ok: ui.toast("Couldn't save that: " + str(r), 7.0); return
+		for x in ideas:
+			if str(x.id) == id: x.status = status
+		then.call())
 
 ## Requests between cities: only the sender and the receiver can read them (with their city keys).
 var _req_sig := ""
