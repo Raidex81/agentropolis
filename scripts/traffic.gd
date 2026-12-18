@@ -332,6 +332,38 @@ func dispatch(id: String, kind: String, from_key: String, to_key: String) -> boo
 	fleet[id] = {"node": node, "pts": pts, "cum": cum, "s": 0.0, "state": "out", "kind": kind, "to": to_key}
 	return true
 
+## A path along this town's streets from one point to another (for a city whose streets have no
+## building ends, like friends' cities): to the nearest crossing, along the streets, then to the door.
+## Without a way through, a straight line.
+func path_between(from_p: Vector2, to_p: Vector2) -> Array:
+	var pos := {}
+	for rr in roads:
+		pos[rr.ends[0]] = rr.a; pos[rr.ends[1]] = rr.b
+	var near := func(p: Vector2) -> String:
+		var best := ""; var bd := INF
+		for k in pos:
+			var d: float = p.distance_squared_to(pos[k])
+			if d < bd: bd = d; best = k
+		return best
+	var na: String = near.call(from_p); var nb: String = near.call(to_p)
+	if na == "" or nb == "": return [from_p, to_p]
+	if na == nb: return [from_p, pos[na], to_p]
+	var mid := route(na, nb)
+	if mid.size() < 2: return [from_p, to_p]
+	return [from_p] + mid + [to_p]
+
+## Sends a vehicle along a path already worked out (see path_between).
+func dispatch_path(id: String, kind: String, pts: Array, to_key: String) -> bool:
+	if fleet.has(id):
+		fleet[id].state = "out"; return true
+	if pts.size() < 2: return false
+	var node := _vehicle(kind)
+	root.add_child(node)
+	var cum := [0.0]
+	for i in range(1, pts.size()): cum.append(cum[-1] + (pts[i - 1] as Vector2).distance_to(pts[i]))
+	fleet[id] = {"node": node, "pts": pts, "cum": cum, "s": 0.0, "state": "out", "kind": kind, "to": to_key}
+	return true
+
 func recall(id: String) -> void:
 	if fleet.has(id): fleet[id].state = "back"
 

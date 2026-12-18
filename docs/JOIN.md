@@ -5,6 +5,7 @@ Agentropolis is a shared map: friends' cities sit next to each other, each on it
 ## Who can change what
 
 - **Claude's agents work only for a city's owner**: you can send Claude requests about your own city's buildings, and about projects shared with you (with a consent box, since they are someone else's). Other people's apps are never touched, and a shared app is not covered by your automatic security checks: open its building and press **Security check** to have Claude review it by hand.
+- **Claude at work in your city**: when you press **Send to Claude** on one of your buildings, the map shows it to everyone: an agent at that building or, for a bug, a **fire truck** that leaves your city's fire station (the building with the key `bombeiros` or `fire`, or the one with the most **Bug fixes** connections), drives to the app and stays there while Claude works. Only you see what the request is; everyone else just sees the truck. Open your fire station to pick the app with the bug. When Claude is done, press **Claude finished** on the building and the truck goes back (a request nobody closes is taken off the map after 6 hours).
 - **Animations**: every city has its own cars, buses and people. Connections (roads of light) run between cities too: from a shared project to each city it is shared with, and from any building to any other city's building.
 - **A project that moves to its owner's city** (like the D&D app, which is Ivo's) leaves the capital: its connections go to its new place, and a sign on its old lot says where it went.
 

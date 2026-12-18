@@ -1,0 +1,216 @@
+{
+ "cities": [
+  {
+   "id": "00000000-0000-0000-0000-000000000000",
+   "slot": 0,
+   "name": "Agentropolis",
+   "owner_name": "Alfredo",
+   "color": "#5b7fa6",
+   "roads": [],
+   "extras": {},
+   "lands": [],
+   "updated_at": "1"
+  },
+  {
+   "id": "11111111-1111-1111-1111-111111111111",
+   "slot": 1,
+   "name": "Organizátor City",
+   "owner_name": "Paulo",
+   "color": "#5b7fa6",
+   "roads": [],
+   "extras": {},
+   "lands": [],
+   "updated_at": "1"
+  },
+  {
+   "id": "22222222-2222-2222-2222-222222222222",
+   "slot": 2,
+   "name": "City of agents",
+   "owner_name": "Ivo",
+   "color": "#5b7fa6",
+   "roads": [],
+   "extras": {},
+   "lands": [],
+   "updated_at": "1"
+  }
+ ],
+ "buildings": [
+  {
+   "city_id": "11111111-1111-1111-1111-111111111111",
+   "key": "bombeiros",
+   "shared_with": [],
+   "data": {
+    "key": "bombeiros",
+    "name": "Quartel dos Bombeiros",
+    "kind": "App",
+    "desc": "",
+    "category": "service",
+    "arch": "tower",
+    "x": -60,
+    "z": 0,
+    "w": 10,
+    "d": 10,
+    "h": 12,
+    "color": "#5b7fa6"
+   }
+  },
+  {
+   "city_id": "11111111-1111-1111-1111-111111111111",
+   "key": "organizator",
+   "shared_with": [],
+   "data": {
+    "key": "organizator",
+    "name": "Organizátor",
+    "kind": "App",
+    "desc": "",
+    "category": "app",
+    "arch": "tower",
+    "x": 40,
+    "z": 30,
+    "w": 10,
+    "d": 10,
+    "h": 12,
+    "color": "#5b7fa6"
+   }
+  },
+  {
+   "city_id": "11111111-1111-1111-1111-111111111111",
+   "key": "friday",
+   "shared_with": [],
+   "data": {
+    "key": "friday",
+    "name": "Friday",
+    "kind": "App",
+    "desc": "",
+    "category": "app",
+    "arch": "tower",
+    "x": 40,
+    "z": -30,
+    "w": 10,
+    "d": 10,
+    "h": 12,
+    "color": "#5b7fa6"
+   }
+  },
+  {
+   "city_id": "11111111-1111-1111-1111-111111111111",
+   "key": "manutencao",
+   "shared_with": [],
+   "data": {
+    "key": "manutencao",
+    "name": "Manutenção",
+    "kind": "App",
+    "desc": "",
+    "category": "app",
+    "arch": "tower",
+    "x": 80,
+    "z": 0,
+    "w": 10,
+    "d": 10,
+    "h": 12,
+    "color": "#5b7fa6"
+   }
+  },
+  {
+   "city_id": "22222222-2222-2222-2222-222222222222",
+   "key": "hq",
+   "shared_with": [],
+   "data": {
+    "key": "hq",
+    "name": "Station",
+    "kind": "App",
+    "desc": "",
+    "category": "service",
+    "arch": "tower",
+    "x": 0,
+    "z": 0,
+    "w": 10,
+    "d": 10,
+    "h": 12,
+    "color": "#5b7fa6"
+   }
+  },
+  {
+   "city_id": "22222222-2222-2222-2222-222222222222",
+   "key": "app",
+   "shared_with": [],
+   "data": {
+    "key": "app",
+    "name": "Ivo App",
+    "kind": "App",
+    "desc": "",
+    "category": "app",
+    "arch": "tower",
+    "x": 50,
+    "z": 50,
+    "w": 10,
+    "d": 10,
+    "h": 12,
+    "color": "#5b7fa6"
+   }
+  },
+  {
+   "city_id": "22222222-2222-2222-2222-222222222222",
+   "key": "other",
+   "shared_with": [],
+   "data": {
+    "key": "other",
+    "name": "Other",
+    "kind": "App",
+    "desc": "",
+    "category": "app",
+    "arch": "tower",
+    "x": -50,
+    "z": 50,
+    "w": 10,
+    "d": 10,
+    "h": 12,
+    "color": "#5b7fa6"
+   }
+  }
+ ],
+ "links": [
+  {
+   "city_id": "11111111-1111-1111-1111-111111111111",
+   "a": "bombeiros",
+   "b": "friday",
+   "type": "fire",
+   "note": ""
+  },
+  {
+   "city_id": "11111111-1111-1111-1111-111111111111",
+   "a": "bombeiros",
+   "b": "manutencao",
+   "type": "fire",
+   "note": ""
+  },
+  {
+   "city_id": "11111111-1111-1111-1111-111111111111",
+   "a": "bombeiros",
+   "b": "organizator",
+   "type": "fire",
+   "note": ""
+  },
+  {
+   "city_id": "22222222-2222-2222-2222-222222222222",
+   "a": "hq",
+   "b": "app",
+   "type": "fire",
+   "note": ""
+  },
+  {
+   "city_id": "22222222-2222-2222-2222-222222222222",
+   "a": "other",
+   "b": "hq",
+   "type": "fire",
+   "note": ""
+  },
+  {
+   "city_id": "22222222-2222-2222-2222-222222222222",
+   "a": "app",
+   "b": "other",
+   "type": "apps",
+   "note": ""
+  }
+ ]
+}

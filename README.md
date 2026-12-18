@@ -14,7 +14,8 @@ The city of your projects and of Claude's agents at work, as a real 3D game made
   any building with **Ctrl+F**, and jump around with the minimap.
 - **Claude at work:** agents record their state in the city feed, so you see vans driving to the
   building they work on, a fire truck when Claude is fixing a bug, and smoke from the Claude Code
-  factory while anything is running. Each app has a **Docs** building (documentation on demand) and
+  factory while anything is running. Friends' requests show up in their own cities too: the truck leaves
+  that city's own fire station, and only the sender sees what the request is. Each app has a **Docs** building (documentation on demand) and
   the **Promo Studio** makes promo videos.
 - **Ask Claude from any building:** write what you want and press *Send to Claude*: Claude opens with
   the request ready. No API key is needed.
@@ -43,4 +44,5 @@ preset. The **Release** workflow builds both and publishes `Agentropolis-Windows
 `Agentropolis.apk` and the update packs (`agentropolis.pck`, `agentropolis-android.pck`).
 
 The city's layout is in `data/city.json`. The agent feed is the Supabase table
-`public.city_agent_events` (read-only for the app; it holds no request text).
+`public.city_agent_events` (it holds no request text). Friends' cities write to it only through the
+server function `ag_task`, with their own city key, and only for their own buildings or projects shared with them.

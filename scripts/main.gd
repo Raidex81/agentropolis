@@ -330,6 +330,7 @@ func stats_line(work := -1, wait := -1) -> String:
 		return "%d working · %d queued · %d buildings · city feed online" % [_work, _wait, data.buildings.filter(func(b): return not b.has("city_id")).size()]
 	var c: Dictionary = shared.my_city() if shared else {}
 	var mine := ("%s · %d buildings · %d connections" % [c.name, c.buildings.size(), shared.city_links.get(str(c.id), []).size()]) if not c.is_empty() else "Agentropolis"
+	if _mine_work > 0: mine += " · your requests at work: %d" % _mine_work
 	return mine + (" · Alfredo's city: %d agent%s at work" % [_work, "" if _work == 1 else "s"] if _work > 0 else "")
 
 ## Claude's agents work only for the city's owner: on the capital, only on the device that holds
@@ -466,8 +467,22 @@ var agent_rows: Array = []
 func _agents_for(key: String) -> Array:
 	var out: Array = []
 	for r in agent_rows:
-		if r.building == key and (r.state == "working" or r.state == "queued"): out.append(r)
+		if _row_key(r) == key and (r.state == "working" or r.state == "queued") and not _stale(r): out.append(r)
 	return out
+
+## The map key of a feed row: the capital's buildings, or "n<slot>-<key>" for a friend's city.
+func _row_key(r: Dictionary) -> String:
+	if shared: return shared.row_key(r)
+	return str(r.building) if r.get("city_id") == null else ""
+
+static func _friend_row(r: Dictionary) -> bool:
+	return r.get("city_id") != null and str(r.get("city_id")) != ""
+
+## A friend's request nobody marked as finished: after 6 hours it no longer shows (the map drops it too).
+static func _stale(r: Dictionary) -> bool:
+	if not _friend_row(r) or str(r.state) != "working": return false
+	var at := Time.get_unix_time_from_datetime_string(str(r.updated_at).left(19))
+	return at > 0 and Time.get_unix_time_from_system() - at > 6 * 3600
 
 func _main_of(key: String) -> String:
 	if not idx.has(key): return ""
@@ -478,42 +493,87 @@ func fire_targets() -> Array:
 	var out: Array = []
 	for id in traffic.fleet:
 		var v: Dictionary = traffic.fleet[id]
-		if v.kind == "fire" and v.state == "out" and idx.has(v.to): out.append(idx[v.to].name)
+		if v.kind == "fire" and v.state == "out" and idx.has(v.to) and not idx[v.to].has("city_id"): out.append(idx[v.to].name)
 	return out
+
+## Fire trucks out from a friend's city's station: [[task id, target key]].
+func city_fire_out(city_id: String) -> Array:
+	var out: Array = []
+	for id in traffic.fleet:
+		var v: Dictionary = traffic.fleet[id]
+		if v.kind == "fire" and v.state == "out" and idx.has(v.to) and str(idx[v.to].get("city_id", "")) == city_id: out.append([str(id).get_slice("|", 1), v.to])
+	return out
+
+## Where a friend's vehicle starts and the way it drives, along that city's own streets.
+func _city_path(city_id: String, from_key: String, to_key: String) -> Array:
+	var c: Dictionary = shared.cities.get(city_id, {})
+	if c.is_empty() or not idx.has(to_key): return []
+	var a := SharedMap.center_of(int(c.slot))
+	if from_key != "" and idx.has(from_key): a = Vector2(idx[from_key].x, idx[from_key].z)
+	var b := Vector2(idx[to_key].x, idx[to_key].z)
+	var tr = shared.traffics.get(city_id)
+	return tr.path_between(a, b) if tr else [a, b]
 
 func _on_agents(rows: Array) -> void:
 	agent_rows = rows
-	var work := 0; var wait := 0
+	var work := 0; var wait := 0; var mine_work := 0
 	var want := {}
 	for r in rows:
 		var st := str(r.state)
-		if st == "working": work += 1
-		if st == "queued": wait += 1
-		var key := str(r.building)
+		var friend := _friend_row(r)
+		var key := _row_key(r)
+		var mine_task: bool = friend and shared != null and shared.is_my_task(str(r.task_id))
+		if mine_task and st != "working" and str(shared.my_tasks[str(r.task_id)].get("state", "")) == "working":
+			shared.my_tasks[str(r.task_id)]["state"] = st; shared._save_tasks()
+		if friend and _stale(r): continue
+		if not friend:
+			if st == "working": work += 1
+			if st == "queued": wait += 1
+		elif mine_task and st == "working": mine_work += 1
 		if st == "working" and idx.has(key):
-			var target := _main_of(key)
-			if str(r.kind) == "bug" or key == "fire":
-				want["fire|" + str(r.task_id)] = ["fire", "fire", target]
-			elif target != "fabrica":
-				want["van|" + str(r.task_id)] = ["agent", "fabrica", target]
+			if friend:
+				var cid := str(r.city_id)
+				var c: Dictionary = shared.cities.get(cid, {})
+				var station := shared.fire_station_of(c)
+				var skey := shared.gkey(int(c.slot), station) if station != "" else ""
+				if str(r.kind) == "bug" and skey != "" and skey != key:
+					want["fire|" + str(r.task_id)] = ["fire", skey, key, cid]
+				elif skey != key:
+					want["van|" + str(r.task_id)] = ["agent", "", key, cid]
+			else:
+				var target := _main_of(key)
+				if str(r.kind) == "bug" or key == "fire":
+					want["fire|" + str(r.task_id)] = ["fire", "fire", target, ""]
+				elif target != "fabrica":
+					want["van|" + str(r.task_id)] = ["agent", "fabrica", target, ""]
 		var prev = known_states.get(r.task_id, "")
 		if prev == "working" and st == "done" and idx.has(key):
-			if capital_mine(): ui.toast(("Bug fixed in %s: the fire truck is heading back." if str(r.kind) == "bug" else "Claude finished working on %s.") % idx[_main_of(key)].name, 7.0)
+			if friend:
+				if mine_task: ui.toast(("Bug fixed in %s: the fire truck is heading back." if str(r.kind) == "bug" else "Claude finished working on %s.") % idx[key].name, 7.0)
+			elif capital_mine(): ui.toast(("Bug fixed in %s: the fire truck is heading back." if str(r.kind) == "bug" else "Claude finished working on %s.") % idx[_main_of(key)].name, 7.0)
 		known_states[r.task_id] = st
 	for id in traffic.fleet.keys():
 		if not want.has(id): traffic.recall(id)
 	for id in want:
 		var w: Array = want[id]
 		if not traffic.fleet.has(id) or traffic.fleet[id].state != "out":
-			if traffic.dispatch(id, w[0], w[1], w[2]) and w[0] == "fire":
+			var tid := str(id).get_slice("|", 1)
+			if w[3] != "":
+				# a friend's city: its own fire station (or the edge of town) to the app, along its streets
+				if traffic.dispatch_path(id, w[0], _city_path(w[3], w[1], w[2]), w[2]) and w[0] == "fire" and shared.is_my_task(tid) and not known_states.has("sent|" + tid):
+					known_states["sent|" + tid] = true
+					ui.toast("Claude is fixing a bug in %s: a fire truck is on its way." % idx[w[2]].name, 7.0)
+			elif traffic.dispatch(id, w[0], w[1], w[2]) and w[0] == "fire":
 				if capital_mine(): ui.toast("Claude is fixing a bug in %s: a fire truck is on its way." % idx[w[2]].name, 7.0)
 	for sm in smokes: sm.emitting = work + wait > 0
+	_mine_work = mine_work
 	ui.set_status(stats_line(work, wait))
 	# the open panel is redrawn only when its building's agents changed (not every 20 seconds)
 	if ui.cur != "" and idx.has(ui.cur):
 		var sig := str(_agents_for(ui.cur))
 		if sig != _agents_sig: _agents_sig = sig; ui.open(ui.cur, _agents_for(ui.cur), conns_of(ui.cur))
 
+var _mine_work := 0
 var _agents_sig := ""
 
 # ---------- sending a request to Claude (no API: Claude opens with the request ready) ----------
@@ -548,7 +608,10 @@ func _send(key: String, text: String, special: String, extra: String, consent: b
 	ui.toast("Claude is opening with your request ready (also copied). Send it there, and the agent will show up here when it starts.", 8.0)
 
 ## A request to Claude about a building of the shared map (your own city, or a project shared with you).
-func send_guest(b: Dictionary, text: String, special: String, consent: bool) -> void:
+## From a city's fire station, app_key is the app with the bug: the request is about that app.
+func send_guest(b: Dictionary, text: String, special: String, consent: bool, app_key := "") -> void:
+	var from_station := app_key != "" and idx.has(app_key)
+	if from_station: b = idx[app_key]
 	var mine: bool = str(b.city_id) == str(shared.me.get("id", ""))
 	var me_c: Dictionary = shared.my_city()
 	var me_name := "the person sending this"
@@ -568,10 +631,15 @@ func send_guest(b: Dictionary, text: String, special: String, consent: bool) -> 
 		p += "\n\nTask: a SECURITY CHECK of this app, done now by hand (another person's app is not covered by %s's automatic weekly security checks). Read the code, its dependencies (npm audit, pip-audit or the equivalent), its GitHub workflows and the settings you can see, the repository history for leaked secrets, and how it stores personal data, opens links and files, and updates itself. Report each problem with its severity, where it is and how to fix it. Change nothing unless the consent above says so; never copy a secret you find, only say where it is." % me_name
 	else:
 		p += "\n\nThe request, in their own words:\n\"\"\"\n%s\n\"\"\"" % text
+	if from_station: p += "\n\nThis was sent from the city's fire station: it is a BUG to fix in this app."
+	var kind := "security" if special == "security" else ("bug" if from_station or bug_re.search(text) != null else "request")
+	var tid := shared.start_task(b, kind, text if special != "security" else "Security check")
+	if tid != "":
+		p += "\n\nAgentropolis now shows %s at \"%s\" on the map. When you finish, tell %s to press \"Claude finished\" on that building in Agentropolis, so it goes back." % ["a fire truck" if kind == "bug" else "an agent", b.name, me_name]
 	p += "\n\nRules: never type, copy or store passwords, API keys or tokens; never touch any other app; answer in the language the request is written in, short, with bullet points: what you did or found, what is live now, and anything only they can do (with exact steps)."
 	DisplayServer.clipboard_set(p)
 	OS.shell_open("https://claude.ai/new?q=" + p.uri_encode())
-	ui.toast("Claude is opening with your request ready (also copied).", 7.0)
+	ui.toast("Claude is opening with your request ready (also copied).%s" % (" A fire truck is on its way to %s." % b.name if kind == "bug" and tid != "" else ""), 7.0)
 
 ## Requests from friends that I accepted (all, or chosen points) or want analysed first: Claude opens with them.
 func send_requests(reqs: Array, points: Dictionary, how: String) -> void:

@@ -49,6 +49,8 @@ var anims_of := {}        # id -> moving parts of that city's models
 var inbox: Array = []     # requests to my city
 var sent: Array = []      # requests I sent
 var req_t := 3.0
+var my_tasks := {}        # task id -> {key, host, local, kind, text, at}: requests this device sent to Claude (only it sees them)
+const TASKS_FILE := "user://my_tasks.json"
 var release_targets := {} # "gh:owner/name" or "url:https://…" -> {name, color, airport}: whose plane takes off where
 
 static var _order: Array = []
@@ -166,6 +168,7 @@ func _init(m: Node3D) -> void:
 func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--shared-mock="): mock = a.substr(14)
+	_load_tasks()
 	if FileAccess.file_exists(KEY_FILE):
 		var j = JSON.parse_string(FileAccess.get_file_as_string(KEY_FILE))
 		if j is Dictionary and str(j.get("id", "")).length() == 36 and str(j.get("key", "")).length() >= 32: me = j
@@ -903,6 +906,92 @@ func _hide_outskirts() -> void:
 			for r in rs:
 				if r.has_point(p): hide = true; break
 			ch.visible = not hide
+
+# ---------- requests to Claude from friends' cities (the city feed) ----------
+## A city's fire station: the building with the key "bombeiros" or "fire", else the one with the most
+## "fire" (Bug fixes) connections. "" when the city has none.
+func fire_station_of(c: Dictionary) -> String:
+	if c.is_empty(): return ""
+	for want in ["bombeiros", "fire"]:
+		for d in c.buildings:
+			if str(d.get("key", "")) == want: return want
+	var n := {}
+	for l in city_links.get(str(c.id), []):
+		if str(l.get("type", "")) != "fire": continue
+		for e in [str(l.get("a", "")), str(l.get("b", ""))]:
+			if e != "" and not "/" in e and _has_key(c, e): n[e] = int(n.get(e, 0)) + 1
+	var best := ""
+	for k in n:
+		if best == "" or n[k] > n[best]: best = k
+	return best
+
+## The apps the fire station looks after (its "fire" connections), as keys of that city.
+func fire_apps_of(c: Dictionary) -> Array:
+	var st := fire_station_of(c)
+	var out: Array = []
+	if st == "": return out
+	for l in city_links.get(str(c.id), []):
+		if str(l.get("type", "")) != "fire": continue
+		var a := str(l.get("a", "")); var b := str(l.get("b", ""))
+		var other := b if a == st else (a if b == st else "")
+		if other != "" and not "/" in other and other != st and _has_key(c, other) and not out.has(other): out.append(other)
+	return out
+
+## The map key of a feed row: the capital's own key, or "n<slot>-<key>" in a friend's city ("" if not on the map).
+func row_key(r: Dictionary) -> String:
+	var cid = r.get("city_id")
+	if cid == null or str(cid) == "": return str(r.get("building", ""))
+	if not cities.has(str(cid)): return ""
+	return gkey(int(cities[str(cid)].slot), str(r.get("building", "")))
+
+func is_my_task(task_id: String) -> bool:
+	return my_tasks.has(task_id)
+
+func _load_tasks() -> void:
+	if not FileAccess.file_exists(TASKS_FILE): return
+	var j = JSON.parse_string(FileAccess.get_file_as_string(TASKS_FILE))
+	if not (j is Dictionary): return
+	var now := Time.get_unix_time_from_system()
+	for id in j:
+		if j[id] is Dictionary and now - float(j[id].get("at", 0)) < 7 * 86400: my_tasks[id] = j[id]
+
+func _save_tasks() -> void:
+	var f := FileAccess.open(TASKS_FILE, FileAccess.WRITE)
+	if f: f.store_string(JSON.stringify(my_tasks))
+
+## Records a request sent from a building of my city (or of a project shared with me) in the city feed,
+## so the whole map sees an agent (or a fire truck) at work there. Only this device knows what it is.
+func start_task(b: Dictionary, kind: String, text: String) -> String:
+	if me.is_empty() or not b.has("city_id") or mock != "": return ""
+	var task_id := "ag-%s-%d" % [String.num_int64(int(Time.get_unix_time_from_system() * 1000), 36), randi() % 1000]
+	my_tasks[task_id] = {"key": str(b.key), "host": str(b.city_id), "local": str(b.local), "kind": kind, "text": text.left(140), "at": Time.get_unix_time_from_system(), "state": "working"}
+	_save_tasks()
+	rpc_call("ag_task", {"p_city": me.id, "p_key": me.key, "p_host": str(b.city_id), "p_task": task_id, "p_building": str(b.local), "p_kind": kind, "p_state": "working"}, func(ok, r):
+		if ok:
+			if main.feed: main.feed.agents_soon()
+		else:
+			my_tasks.erase(task_id); _save_tasks()
+			if ui: ui.toast("The map could not show this request at work: " + str(r), 8.0))
+	return task_id
+
+## Claude finished (done) or the request was dropped (failed): the truck or agent goes back.
+func finish_task(task_id: String, state := "done") -> void:
+	if not my_tasks.has(task_id) or me.is_empty(): return
+	rpc_call("ag_task", {"p_city": me.id, "p_key": me.key, "p_host": str(my_tasks[task_id].host), "p_task": task_id, "p_building": str(my_tasks[task_id].local), "p_kind": str(my_tasks[task_id].kind), "p_state": state}, func(ok, r):
+		if ok or str(r).contains("unknown task"):
+			my_tasks[task_id]["state"] = state; _save_tasks()
+			if main.feed: main.feed.agents_soon()
+			if ui: ui.toast("Marked as finished: the fire truck heads back." if str(my_tasks[task_id].kind) == "bug" else "Marked as finished.", 5.0)
+		elif ui: ui.toast("Not changed: " + str(r), 6.0))
+
+## My requests still at work on a building (newest first).
+func my_working_at(key: String) -> Array:
+	var out: Array = []
+	for id in my_tasks:
+		var t: Dictionary = my_tasks[id]
+		if str(t.key) == key and str(t.get("state", "working")) == "working": out.append(id)
+	out.sort_custom(func(a, b): return float(my_tasks[a].at) > float(my_tasks[b].at))
+	return out
 
 # ---------- what I may change ----------
 func my_city() -> Dictionary:

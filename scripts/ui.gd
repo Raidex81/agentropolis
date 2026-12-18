@@ -479,6 +479,8 @@ func _link_btn(text: String, url: String) -> void:
 	b.pressed.connect(func(): OS.shell_open(url))
 	d_body.add_child(b)
 
+var _pick_sel := {}   # fire station panel: which app was picked (survives redraws)
+
 func _open_guest(key: String, b: Dictionary, conns: Array) -> void:
 	var sh: SharedMap = main.shared
 	_head(b.kind, b.name)
@@ -510,9 +512,48 @@ func _open_guest(key: String, b: Dictionary, conns: Array) -> void:
 			t.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 			t.pressed.connect(func(): pick.emit(other))
 			d_body.add_child(t)
+	# Claude at work here: whoever sent a request sees what it is; everyone else only sees that an agent is at work
+	var station := sh.fire_station_of(city) == str(b.local)
+	if station:
+		var outs: Array = main.city_fire_out(str(b.city_id))
+		var mine_out: Array = []
+		for o in outs: if sh.is_my_task(str(o[0])) and idx.has(o[1]): mine_out.append(idx[o[1]].name)
+		d_body.add_child(_lbl("Fire trucks", 16, INK, true))
+		if outs.is_empty(): d_body.add_child(_lbl("All fire trucks are in the station. When Claude starts fixing a bug in one of this city's apps, one drives there and stays until the fix is done.", 14, MUTE))
+		else:
+			var tx := "%d fire truck%s out: Claude is fixing a bug." % [outs.size(), "" if outs.size() == 1 else "s"]
+			if not mine_out.is_empty(): tx += " Yours: " + ", ".join(mine_out) + "."
+			d_body.add_child(_lbl(tx, 14, WARM))
+	var here: Array = main._agents_for(key)
+	var mine_here: Array = sh.my_working_at(key)
+	if not here.is_empty() or not mine_here.is_empty():
+		d_body.add_child(_lbl("Agents here", 16, INK, true))
+		var others := here.filter(func(r): return not sh.is_my_task(str(r.task_id))).size()
+		if others > 0: d_body.add_child(_lbl("● %d agent%s at work here" % [others, "" if others == 1 else "s"], 14, WARM))
+		for tid in mine_here:
+			var tk: Dictionary = sh.my_tasks[tid]
+			var when := Time.get_datetime_string_from_unix_time(int(float(tk.at)) + int(Time.get_time_zone_from_system().get("bias", 0)) * 60).substr(11, 5)
+			d_body.add_child(_lbl("● Your request (%s, since %s): %s" % ["bug fix" if str(tk.kind) == "bug" else str(tk.kind), when, str(tk.text).left(90)], 14, WARM))
+			var rowf := HBoxContainer.new(); d_body.add_child(rowf)
+			var fin := _btn("Claude finished"); var drop := _btn("Stop showing it")
+			for x in [fin, drop]: x.size_flags_horizontal = Control.SIZE_EXPAND_FILL; rowf.add_child(x)
+			fin.pressed.connect(func(): sh.finish_task(tid, "done"))
+			drop.pressed.connect(func(): sh.finish_task(tid, "failed"))
 	if sh.can_edit(b):
 		var mine := str(b.city_id) == str(sh.me.id)
-		d_body.add_child(_lbl("Ask Claude to work here", 16, INK, true))
+		var fire_apps: Array = sh.fire_apps_of(city) if station else []
+		var pick_app: OptionButton = null
+		if not fire_apps.is_empty():
+			d_body.add_child(_lbl("Report a bug", 16, INK, true))
+			d_body.add_child(_lbl("Pick the app with the bug and say what goes wrong: Claude fixes it, and a fire truck drives from here to that app and stays there until the fix is done.", 13, MUTE))
+			pick_app = OptionButton.new(); pick_app.add_theme_font_size_override("font_size", int(15 * scale_ui))
+			for k in fire_apps:
+				var gk := sh.gkey(int(city.slot), str(k))
+				if idx.has(gk) and sh.can_edit(idx[gk]): pick_app.add_item(str(idx[gk].name)); pick_app.set_item_metadata(pick_app.item_count - 1, gk)
+			if pick_app.item_count > 0: pick_app.select(clampi(int(_pick_sel.get(key, 0)), 0, pick_app.item_count - 1))
+			pick_app.item_selected.connect(func(i): _pick_sel[key] = i)   # kept when the panel is redrawn
+			d_body.add_child(pick_app)
+		else: d_body.add_child(_lbl("Ask Claude to work here", 16, INK, true))
 		if not mine: d_body.add_child(_lbl("This is %s's app, shared with you. Claude works on it only when you send a request, and its security is not checked automatically: use Security check." % b.owner, 13, MUTE))
 		var te := _writer(160, "What should Claude do here?", "ask:" + key); d_body.add_child(te)
 		var cb := _check(); cb.text = "I consent to the changes in this request (%s agreed)" % b.owner; cb.visible = not mine; cb.add_theme_font_size_override("font_size", int(14 * scale_ui)); d_body.add_child(cb)
@@ -520,7 +561,8 @@ func _open_guest(key: String, b: Dictionary, conns: Array) -> void:
 		var sb := _btn("Send to Claude"); sb.size_flags_horizontal = Control.SIZE_EXPAND_FILL; row.add_child(sb)
 		sb.pressed.connect(func():
 			if te.text.strip_edges().length() < 5: toast("Write what you want Claude to do."); return
-			forget_draft("ask:" + key); main.send_guest(b, te.text.strip_edges(), "", cb.button_pressed); te.text = "")
+			var app := str(pick_app.get_item_metadata(pick_app.selected)) if pick_app and pick_app.item_count > 0 else ""
+			forget_draft("ask:" + key); main.send_guest(b, te.text.strip_edges(), "", cb.button_pressed, app); te.text = "")
 		if not mine:
 			var sc := _btn("Security check"); sc.size_flags_horizontal = Control.SIZE_EXPAND_FILL; row.add_child(sc)
 			sc.pressed.connect(func(): main.send_guest(b, "", "security", cb.button_pressed))

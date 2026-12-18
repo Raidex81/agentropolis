@@ -10,7 +10,7 @@ signal agents_changed(rows: Array)
 signal released(repo: String, tag: String)
 signal update_ready(version: String)
 
-const SUPA := "https://hblndwtdksnxlzlhiqir.supabase.co/rest/v1/city_agent_events?select=task_id,building,kind,state,updated_at&order=updated_at.desc&limit=200"
+const SUPA := "https://hblndwtdksnxlzlhiqir.supabase.co/rest/v1/city_agent_events?select=task_id,building,kind,state,updated_at,city_id&order=updated_at.desc&limit=200"
 const KEY := "sb_publishable_y8RbQHAV0rlHmkOLXz5iUw_5OdyUnpT"   # publishable (read-only by RLS)
 const SELF_REPO := "Raidex81/agentropolis"
 const REPOS := {"riftgate": "Raidex81/riftgate", "daybook": "Raidex81/daybook", "urgencias-agora": "Raidex81/urgencias-agora", "dune-companion": "Raidex81/dune-companion"}
@@ -42,6 +42,10 @@ func _process(dt: float) -> void:
 	_clock += dt
 	_agents_t -= dt; _rel_t -= dt; _upd_t -= dt
 	if _agents_t <= 0: _agents_t = 20.0; _get_agents()
+
+## Read the city feed again in a moment (after this device started or finished a task).
+func agents_soon() -> void:
+	_agents_t = minf(_agents_t, 1.5)
 	if _rel_t <= 0: _rel_t = GH_EVERY; _next_release()
 	if _upd_t <= 0: _upd_t = 1200.0; _last_upd = _clock; _check_update()
 
