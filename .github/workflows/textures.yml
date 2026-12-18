@@ -36,11 +36,19 @@ jobs:
             "sand":     ["sand"],
             "riverbed": ["rocks", "pebbles"],
             "wood":     ["wood_planks", "wood"],
+            "bark":     ["=bark_brown_02"],
+            "palmbark": ["=palm_tree_bark"],
+            "cobble":   ["=cobblestone_floor_08"],
           }
+          import os
           used = set(); credits = []
           for role, keys in roles.items():
+              if os.path.exists(f"textures/{role}_albedo.jpg"):
+                  print("have", role); continue
               cands = []
               for k in keys:
+                  if k.startswith("=") and k[1:] in assets:
+                      a = assets[k[1:]]; cands.append((0, k[1:], a.get("name", k[1:]), a.get("authors", {}))); break
                   for aid, a in assets.items():
                       if k in aid and aid not in used:
                           cands.append((a.get("download_count", 0), aid, a.get("name", aid), a.get("authors", {})))
@@ -60,7 +68,9 @@ jobs:
                   subprocess.run(["curl", "-sSL", "-A", "Agentropolis", "-o", f"textures/{role}_{suffix}.jpg", url], check=True)
               credits.append(f"| {role} | [{name}](https://polyhaven.com/a/{aid}) | {', '.join(authors)} | CC0 |")
               print(role, "->", aid)
-          open("textures/CREDITS.md", "w").write("# Textures\n\nAll from [Poly Haven](https://polyhaven.com), CC0 (public domain).\n\n| Used for | Texture | Authors | Licence |\n|---|---|---|---|\n" + "\n".join(credits) + "\n")
+          if credits:
+              old = open("textures/CREDITS.md").read().rstrip("\n") + "\n" if os.path.exists("textures/CREDITS.md") else "# Textures\n\nAll from [Poly Haven](https://polyhaven.com), CC0 (public domain).\n\n| Used for | Texture | Authors | Licence |\n|---|---|---|---|\n"
+              open("textures/CREDITS.md", "w").write(old + "\n".join(credits) + "\n")
           PY
           ls -la textures
       - name: Commit
@@ -69,4 +79,4 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add textures
           git commit -m "Textures: CC0 photo materials from Poly Haven" || echo "nothing new"
-          git push
+          git pull --rebase && git push
