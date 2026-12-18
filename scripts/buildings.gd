@@ -50,6 +50,12 @@ func tower(g: Node3D, w: float, h: float, d: float, tint: Color, lit: float, pos
 	var m := Geo.facade(tint, lit, rng.randf() * 100.0, o.get("style", rng.randi_range(0, 2)), cat)
 	var mi := Geo.add(g, Geo.prism(w, d, h, o), m, pos)
 	mats.append(m)
+	# the cyberpunk look: neon outlines and, on tall towers, a holographic billboard (hidden in the classic look)
+	if o.get("neon", true) and h > 5.0 and not o.get("twist", 0.0) and not o.get("lean", 0.0) and o.get("taper", 1.0) == 1.0 and rng.randf() < 0.55:
+		Neon.outline(g, w, h, d, pos, rng, o.get("round", false))
+		if not o.get("round", false) and h > 20.0 and w > 6.0 and rng.randf() < 0.45:
+			var hc: Color = Neon.COLORS[rng.randi() % Neon.COLORS.size()]
+			Neon.holo(g, w * 0.8, minf(h * 0.28, 9.0), pos + Vector3(0, h * 0.45, d * 0.5 + 0.7), Neon.WORDS[rng.randi() % Neon.WORDS.size()], hc, rng.randf() * 10.0)
 	if not o.get("twist", 0.0) and not o.get("lean", 0.0) and not o.get("cut", 0.0) and o.get("taper", 1.0) == 1.0 and not o.get("noparapet", false):
 		var par: Mesh = Geo.cyl(w / 2 + 0.06, w / 2 + 0.06, 0.35, 28) if o.get("round", false) else Geo.box(w + 0.12, 0.35, d + 0.12)
 		Geo.add(g, par, Geo.mat(0x8a9098, 0.6, 0.35), pos + Vector3(0, h + 0.17, 0), Vector3.ZERO, false)

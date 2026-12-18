@@ -89,6 +89,7 @@ func _ready() -> void:
 	ui.focus_category.connect(_focus_category)
 	ui.send.connect(_send)
 	ui.toggle_night.connect(set_night)
+	ui.night_btn.set_pressed_no_signal(is_night)
 	feed = Feed.new()
 	add_child(feed)
 	feed.agents_changed.connect(_on_agents)
@@ -133,7 +134,7 @@ func _environment() -> void:
 	sun.shadow_normal_bias = 1.2
 	add_child(sun)
 	fill = DirectionalLight3D.new(); add_child(fill)
-	set_night(false)
+	set_night(Settings.cyber())
 	apply_graphics()
 
 ## Graphics quality (Low … Ultra) and fog, from the Settings panel; they apply at once.
@@ -168,10 +169,45 @@ func apply_graphics() -> void:
 	vp.mesh_lod_threshold = [4.0, 2.0, 1.0, 0.5][l]
 	if traffic and traffic.mm_people: traffic.mm_people.visible_instance_count = int(traffic.mm_people.instance_count * [0.4, 0.7, 1.0, 1.0][l])
 
+## The cyberpunk look: neon night by default, wet reflective streets, a teal and magenta grade.
+var _grade: GradientTexture1D
+
+func _cyber_grade() -> GradientTexture1D:
+	if _grade == null:
+		var gr := Gradient.new()
+		gr.offsets = PackedFloat32Array([0.0, 0.25, 0.6, 1.0])
+		gr.colors = PackedColorArray([Color(0.0, 0.02, 0.045), Color(0.21, 0.24, 0.28), Color(0.61, 0.61, 0.62), Color(1.0, 0.97, 0.95)])
+		_grade = GradientTexture1D.new(); _grade.gradient = gr; _grade.width = 256
+	return _grade
+
 func set_night(on: bool) -> void:
 	is_night = on
+	var cy := Settings.cyber()
 	RenderingServer.global_shader_parameter_set("night", 1.0 if on else 0.0)
+	RenderingServer.global_shader_parameter_set("cyber", 1.0 if cy else 0.0)
+	RenderingServer.global_shader_parameter_set("wet", (1.0 if on else 0.45) if cy else 0.0)
+	get_tree().call_group("cyber_only", "set_visible", cy)
+	if ui and ui.get("night_btn") != null: ui.night_btn.set_pressed_no_signal(on)
+	env.adjustment_color_correction = _cyber_grade() if cy else null
+	env.adjustment_saturation = 1.22 if cy else 1.12
+	env.adjustment_contrast = 1.12 if cy else 1.06
+	env.glow_bloom = (0.06 if on else 0.03) if cy else 0.02
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE if cy and on else Environment.GLOW_BLEND_MODE_SOFTLIGHT
 	var sky := Sky.new()
+	if on and cy:
+		# a night sky lit from below by the city: deep violet above, a magenta and amber glow on the horizon
+		var sm := ProceduralSkyMaterial.new()
+		sm.sky_top_color = Color(0.015, 0.012, 0.045); sm.sky_horizon_color = Color(0.42, 0.14, 0.36)
+		sm.ground_horizon_color = Color(0.3, 0.1, 0.25); sm.ground_bottom_color = Color(0.02, 0.015, 0.03); sm.sky_curve = 0.06
+		sm.sky_energy_multiplier = 1.0
+		sky.sky_material = sm
+		env.ambient_light_energy = 0.6; env.tonemap_exposure = 1.25; env.glow_intensity = 1.0; env.glow_hdr_threshold = 0.85
+		env.fog_light_color = Color(0.32, 0.12, 0.3); env.fog_sun_scatter = 0.0
+		sun.light_color = Color(0.45, 0.7, 1.0); sun.light_energy = 0.3; sun.rotation_degrees = Vector3(-38, -128, 0)
+		fill.light_color = Color(0.3, 0.85, 1.0); fill.light_energy = 0.08; fill.rotation_degrees = Vector3(-35, 40, 0)
+		env.sky = sky
+		_fog()
+		return
 	if on:
 		var sm := ProceduralSkyMaterial.new()
 		sm.sky_top_color = Color(0.03, 0.05, 0.13); sm.sky_horizon_color = Color(0.35, 0.28, 0.34)
@@ -187,8 +223,12 @@ func set_night(on: bool) -> void:
 		ps.sun_disk_scale = 1.0; ps.ground_color = Color(0.35, 0.36, 0.33); ps.energy_multiplier = 1.0
 		sky.sky_material = ps
 		env.ambient_light_energy = 1.0; env.tonemap_exposure = 1.0; env.glow_intensity = 0.35; env.glow_hdr_threshold = 1.3
+		if cy:
+			# a hazy, smoggy afternoon with a golden light
+			ps.turbidity = 16.0; ps.mie_coefficient = 0.012; ps.mie_color = Color(1.0, 0.75, 0.55); ps.rayleigh_coefficient = 1.6
+			env.glow_intensity = 0.55; env.glow_hdr_threshold = 1.0
 		env.fog_light_color = Color(0.74, 0.82, 0.93); env.fog_sun_scatter = 0.12
-		sun.light_color = Color(1.0, 0.96, 0.9); sun.light_energy = 2.2; sun.rotation_degrees = Vector3(-47, -135, 0)
+		sun.light_color = Color(1.0, 0.96, 0.9) if not cy else Color(1.0, 0.86, 0.7); sun.light_energy = 2.2; sun.rotation_degrees = Vector3(-47, -135, 0) if not cy else Vector3(-28, -135, 0)
 		fill.light_color = Color(0.6, 0.72, 1.0); fill.light_energy = 0.18; fill.rotation_degrees = Vector3(-55, 45, 0)
 	env.sky = sky
 	_fog()
@@ -815,6 +855,10 @@ func _shots(dt: float) -> void:
 			if a == "--plane": take_off("riftgate", "v2.0.18"); flights[-1].t = 9.0
 			if a.begins_with("--plane="): take_off(a.substr(8), "v9.9"); flights[-1].t = float(OS.get_environment("PLANE_T") if OS.get_environment("PLANE_T") != "" else "3")
 			if a == "--night": set_night(true)
+			if a == "--day": set_night(false)
+			if a == "--nolinks":
+				links.visible = false
+				if shared.links: shared.links.visible = false
 			if a == "--upd": ui.show_update("1.1.3")
 			if a.begins_with("--open="): _open_later = a.substr(7)
 			if a == "--settings": ui.open_settings()

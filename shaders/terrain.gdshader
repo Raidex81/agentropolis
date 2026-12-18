@@ -11,6 +11,8 @@ uniform float tile = 6.0;            // metres per texture tile
 uniform vec3 tint : source_color = vec3(1.0);
 uniform float normal_strength = 1.0;
 uniform float rough_scale = 1.0;
+uniform float wettable = 0.0;       // 1 for streets, pavements and squares: they shine after the rain
+global uniform float wet;
 
 varying vec3 wp;
 varying vec3 wn;
@@ -42,9 +44,20 @@ void fragment() {
 	vec3 c = tri(albedo_tex, uv).rgb;
 	float big = vnoise(wp.xz * 0.02);   // large patches of slightly different colour, like a real place
 	c *= tint * (0.9 + 0.2 * big);
+	float rough = clamp(tri(rough_tex, uv).g * rough_scale, 0.04, 1.0);
+	float nd = normal_strength;
+	float w = wet * wettable * step(0.6, an.y);
+	if (w > 0.0) {
+		// rain-soaked: darker, glossy, with mirror-like puddles that reflect the neon
+		float pud = smoothstep(0.52, 0.66, vnoise(wp.xz * 0.18) * 0.75 + vnoise(wp.xz * 1.1) * 0.25);
+		c *= mix(1.0, 0.62, w * (0.5 + 0.5 * pud));
+		rough = mix(rough, 0.22, w * 0.7);
+		rough = mix(rough, 0.02, w * pud);
+		nd *= 1.0 - w * pud * 0.9;
+	}
 	ALBEDO = c;
-	ROUGHNESS = clamp(tri(rough_tex, uv).g * rough_scale, 0.04, 1.0);
+	ROUGHNESS = rough;
 	NORMAL_MAP = tri(normal_tex, uv).rgb;
-	NORMAL_MAP_DEPTH = normal_strength;
+	NORMAL_MAP_DEPTH = nd;
 	METALLIC = 0.0;
 }

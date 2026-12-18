@@ -37,6 +37,19 @@ static func _inst(root: Node3D, mm: MultiMesh, mat: Material, shadow := true) ->
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(mi)
 
+## Bark from a CC0 photo (textures/), wrapped round the trunk; a plain colour when it is missing.
+static func _bark(role: String, fallback: Color) -> Material:
+	var m := StandardMaterial3D.new(); m.roughness = 0.95
+	var base := "res://textures/%s_" % role
+	if ResourceLoader.exists(base + "albedo.jpg"):
+		m.albedo_texture = load(base + "albedo.jpg")
+		if ResourceLoader.exists(base + "normal.jpg"):
+			m.normal_enabled = true; m.normal_texture = load(base + "normal.jpg")
+		m.uv1_triplanar = true; m.uv1_scale = Vector3(1.6, 1.6, 1.6)
+	else:
+		m.albedo_color = fallback * Color(0.6, 0.55, 0.5)
+	return m
+
 static func plant(root: Node3D, trees: Array, beds: Array, rng: RandomNumberGenerator) -> void:
 	var mobile := OS.has_feature("mobile")
 	var groups := {"broad": [], "pine": [], "cyp": [], "palm": [], "birch": [], "bush": []}
@@ -47,11 +60,17 @@ static func plant(root: Node3D, trees: Array, beds: Array, rng: RandomNumberGene
 			k = "broad" if q < 0.32 else ("pine" if q < 0.44 else ("cyp" if q < 0.52 else ("palm" if q < 0.64 else ("birch" if q < 0.78 else "bush"))))
 		groups[k].append(t)
 	var leaf := ShaderMaterial.new(); leaf.shader = FOLIAGE
-	var bark := Geo.mat(0x4a3628, 0, 0.95)
-	var blob := SphereMesh.new(); blob.radius = 1.0; blob.height = 1.7; blob.radial_segments = 8; blob.rings = 5
-	var trunk := Geo.cyl(0.08, 0.14, 1.8, 6)
+	var frond_mat := ShaderMaterial.new(); frond_mat.shader = FOLIAGE; frond_mat.set_shader_parameter("ragged", 0.0)
+	var bark := _bark("bark", Color(0.55, 0.48, 0.42))
+	var blob := SphereMesh.new(); blob.radius = 1.0; blob.height = 1.7
+	blob.radial_segments = 8 if mobile else 10; blob.rings = 5 if mobile else 6
+	var trunk := _merge([[Geo.cyl(0.07, 0.14, 1.8, 7), Transform3D()], [Geo.cyl(0.025, 0.06, 1.0, 5), Transform3D(Basis(Vector3(0, 0, 1), -0.7), Vector3(0.25, 0.75, 0))],
+		[Geo.cyl(0.025, 0.055, 0.9, 5), Transform3D(Basis(Vector3(1, 0, 0), 0.65), Vector3(0, 0.65, 0.22))], [Geo.cyl(0.02, 0.05, 0.85, 5), Transform3D(Basis(Vector3(0, 0, 1), 0.75), Vector3(-0.22, 0.7, -0.05))]])
 	# broadleaf: a trunk and a crown of three blobs
-	var crown := _merge([[blob, Transform3D(Basis().scaled(Vector3(1.1, 1, 1.1)), Vector3(0, 2.3, 0))], [blob, Transform3D(Basis().scaled(Vector3(0.8, 0.8, 0.8)), Vector3(0.6, 2.0, 0.3))], [blob, Transform3D(Basis().scaled(Vector3(0.75, 0.75, 0.75)), Vector3(-0.5, 2.1, -0.4))]])
+	var crown := _merge([[blob, Transform3D(Basis().scaled(Vector3(1.0, 0.95, 1.0)), Vector3(0, 2.45, 0))], [blob, Transform3D(Basis().scaled(Vector3(0.75, 0.7, 0.75)), Vector3(0.7, 2.05, 0.3))],
+		[blob, Transform3D(Basis().scaled(Vector3(0.7, 0.7, 0.7)), Vector3(-0.6, 2.15, -0.4))], [blob, Transform3D(Basis().scaled(Vector3(0.6, 0.6, 0.6)), Vector3(-0.2, 2.0, 0.75))],
+		[blob, Transform3D(Basis().scaled(Vector3(0.55, 0.55, 0.55)), Vector3(0.4, 2.9, -0.4))], [blob, Transform3D(Basis().scaled(Vector3(0.5, 0.5, 0.5)), Vector3(-0.35, 3.0, 0.3))]]) if not mobile else \
+		_merge([[blob, Transform3D(Basis().scaled(Vector3(1.1, 1, 1.1)), Vector3(0, 2.3, 0))], [blob, Transform3D(Basis().scaled(Vector3(0.8, 0.8, 0.8)), Vector3(0.6, 2.0, 0.3))], [blob, Transform3D(Basis().scaled(Vector3(0.75, 0.75, 0.75)), Vector3(-0.5, 2.1, -0.4))]])
 	var pine := _merge([[Geo.cyl(0, 1.25, 1.4, 8), Transform3D(Basis(), Vector3(0, 1.7, 0))], [Geo.cyl(0, 0.95, 1.3, 8), Transform3D(Basis(), Vector3(0, 2.5, 0))], [Geo.cyl(0, 0.65, 1.2, 8), Transform3D(Basis(), Vector3(0, 3.3, 0))]])
 	var cyp := _merge([[Geo.cyl(0, 0.55, 3.6, 8), Transform3D(Basis(), Vector3(0, 2.4, 0))]])
 	var birch := _merge([[blob, Transform3D(Basis().scaled(Vector3(0.7, 1.0, 0.7)), Vector3(0, 2.9, 0))], [blob, Transform3D(Basis().scaled(Vector3(0.55, 0.8, 0.55)), Vector3(0.2, 3.8, 0.1))]])
@@ -98,8 +117,8 @@ static func plant(root: Node3D, trees: Array, beds: Array, rng: RandomNumberGene
 			for k in range(7):
 				pf.set_instance_transform(fi, Transform3D(Basis(Vector3.UP, k / 7.0 * TAU + rng.randf() * 0.3).scaled(Vector3.ONE * s * (0.85 + rng.randf() * 0.3)), top))
 				pf.set_instance_color(fi, col); fi += 1
-		_inst(root, pt, Geo.mat(0x7a6248, 0, 0.95), not mobile)
-		_inst(root, pf, leaf, not mobile)
+		_inst(root, pt, _bark("palmbark", Color(0.8, 0.72, 0.62)), not mobile)
+		_inst(root, pf, frond_mat, not mobile)
 	if beds.size() > 0:
 		var fm := _mm(Geo.sphere(0.16, 6), beds.size() * 9, true)
 		var pal := [Color("#e53950"), Color("#f2c14e"), Color("#f4f1ea"), Color("#b05ad8"), Color("#ff8a3d"), Color("#e86aa8")]

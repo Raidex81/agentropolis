@@ -58,6 +58,7 @@ static func ground(kind: int, tint := Color(1, 1, 1)) -> ShaderMaterial:
 		if ResourceLoader.exists(base + "rough.jpg"): m.set_shader_parameter("rough_tex", load(base + "rough.jpg"))
 		m.set_shader_parameter("tile", role[1])
 		m.set_shader_parameter("tint", role[2] * tint)
+		m.set_shader_parameter("wettable", 1.0 if kind in [1, 2, 3, 4] else 0.0)
 	else:
 		m.shader = GROUND
 		m.set_shader_parameter("kind", mini(kind, 5))
@@ -81,9 +82,20 @@ static func facade(tint: Color, lit: float, seed: float, style: int, cat: Color)
 		_roof = load("res://textures/concrete_albedo.jpg")
 	if _roof != null:
 		m.set_shader_parameter("roof_tex", _roof); m.set_shader_parameter("has_roof_tex", true)
+	# real facades: photo-based glass curtain walls, ribbon windows, metal fins, brick and plaster
+	var brick := int(seed * 7.0) % 3 == 0
+	var fset: String = ["glass", "ribbon", "fins", "brick" if brick else "plaster"][clampi(style, 0, 3)]
+	if style == 0 and int(seed * 13.0) % 4 == 0: fset = "ribbon"
+	var fbase := "res://textures/facade_%s_" % fset
+	if ResourceLoader.exists(fbase + "albedo.jpg"):
+		m.set_shader_parameter("f_alb", load(fbase + "albedo.jpg"))
+		m.set_shader_parameter("f_nrm", load(fbase + "normal.jpg"))
+		m.set_shader_parameter("f_orm", load(fbase + "orm.jpg"))
+		m.set_shader_parameter("f_tile", {"glass": Vector2(6.2, 5.8), "ribbon": Vector2(8.0, 5.8), "fins": Vector2(5.0, 5.8), "brick": Vector2(7.6, 6.4), "plaster": Vector2(7.6, 6.4)}[fset])
+		m.set_shader_parameter("has_photo", true)
+		m.set_shader_parameter("photo_tint", Color(1, 1, 1) if fset != "plaster" else tint.lightened(0.3))
 	if style == 3:
 		# a brick or plaster building: plaster takes the building's colour, like Lisbon's painted facades
-		var brick := int(seed * 7.0) % 3 == 0
 		var path := "res://textures/%s_albedo.jpg" % ("brick" if brick else "plaster")
 		if ResourceLoader.exists(path):
 			m.set_shader_parameter("wall_tex", load(path)); m.set_shader_parameter("has_wall_tex", true)
@@ -155,6 +167,7 @@ static func prism(w: float, d: float, h: float, o := {}) -> ArrayMesh:
 		var j := (i + 1) % nf
 		var p0: Vector3 = top[i]; var p1: Vector3 = top[j]
 		_tri(st, cen, Vector3.UP, Vector2(cen.x, cen.z), p0, Vector3.UP, Vector2(p0.x, p0.z), p1, Vector3.UP, Vector2(p1.x, p1.z))
+	st.generate_tangents()
 	return st.commit()
 
 static func _tri(st: SurfaceTool, a: Vector3, na: Vector3, ua: Vector2, b: Vector3, nb: Vector3, ub: Vector2, c: Vector3, nc: Vector3, uc: Vector2) -> void:

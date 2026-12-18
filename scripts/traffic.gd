@@ -4,7 +4,7 @@ class_name Traffic
 ## All of them are MultiMesh instances: hundreds cost a handful of draw calls.
 
 const RW := 1.6
-const CAR_LEN := {"car": 3.6, "taxi": 3.6, "van": 3.9, "bus": 7.6}
+const CAR_LEN := {"car": 3.7, "taxi": 3.7, "suv": 3.8, "van": 3.9, "bus": 7.6}
 
 var root: Node3D
 var data: Dictionary
@@ -36,41 +36,7 @@ func is_xing(k: String) -> bool: return k.begins_with("p:") and adj.has(k) and a
 
 # ---------- models ----------
 func _car_mesh(kind: String) -> ArrayMesh:
-	var L := 7.6 if kind == "bus" else (3.9 if kind == "van" else 3.6)
-	var H := 2.7 if kind == "bus" else (1.75 if kind == "van" else 1.25)
-	var W := 2.0 if kind == "bus" else 1.6
-	var body := SurfaceTool.new(); body.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var dark := SurfaceTool.new(); dark.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var lamps := SurfaceTool.new(); lamps.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var tail := SurfaceTool.new(); tail.begin(Mesh.PRIMITIVE_TRIANGLES)
-	# body along +z (forward), cabin and windows
-	if kind == "bus":
-		body.append_from(Geo.box(W, H - 0.4, L), 0, Transform3D(Basis(), Vector3(0, 0.4 + (H - 0.4) / 2, 0)))
-		dark.append_from(Geo.box(W + 0.04, 0.8, L - 1.0), 0, Transform3D(Basis(), Vector3(0, H - 0.75, -0.2)))
-	elif kind == "van":
-		body.append_from(Geo.box(W, H - 0.35, L), 0, Transform3D(Basis(), Vector3(0, 0.35 + (H - 0.35) / 2, 0)))
-		dark.append_from(Geo.box(W * 0.9, 0.5, 0.06), 0, Transform3D(Basis(Vector3.RIGHT, -0.5), Vector3(0, H - 0.4, L / 2 - 0.05)))
-		dark.append_from(Geo.box(W + 0.03, 0.45, 1.0), 0, Transform3D(Basis(), Vector3(0, H - 0.45, L / 2 - 0.9)))
-	else:
-		body.append_from(Geo.box(W, 0.55, L), 0, Transform3D(Basis(), Vector3(0, 0.55, 0)))
-		body.append_from(Geo.box(W * 0.9, 0.08, L * 0.42), 0, Transform3D(Basis(), Vector3(0, H, -0.25)))
-		dark.append_from(Geo.box(W * 0.88, H - 0.85, L * 0.5), 0, Transform3D(Basis(), Vector3(0, 0.82 + (H - 0.85) / 2, -0.2)))
-	for x in ([L / 2 - 1.3, -L / 2 + 1.5] if kind == "bus" else [L / 2 - 0.8, -L / 2 + 0.85]):
-		for sd in [-1, 1]:
-			dark.append_from(Geo.cyl(0.32, 0.32, 0.24, 12), 0, Transform3D(Basis(Vector3.FORWARD, PI / 2), Vector3(sd * (W / 2 - 0.05), 0.32, x)))
-	lamps.append_from(Geo.box(W * 0.8, 0.1, 0.05), 0, Transform3D(Basis(), Vector3(0, 0.62, L / 2 + 0.02)))
-	tail.append_from(Geo.box(W * 0.85, 0.1, 0.05), 0, Transform3D(Basis(), Vector3(0, 0.72, -L / 2 - 0.02)))
-	if kind == "taxi":
-		body.append_from(Geo.box(0.6, 0.2, 0.3), 0, Transform3D(Basis(), Vector3(0, H + 0.12, -0.3)))
-	var m := body.commit()
-	dark.commit(m); lamps.commit(m); tail.commit(m)
-	var paint := StandardMaterial3D.new(); paint.vertex_color_use_as_albedo = true; paint.metallic = 0.55; paint.roughness = 0.3
-	paint.clearcoat_enabled = true; paint.clearcoat = 1.0; paint.clearcoat_roughness = 0.1
-	m.surface_set_material(0, paint)
-	m.surface_set_material(1, Geo.mat(0x0c0f13, 0.8, 0.12))
-	m.surface_set_material(2, Geo.mat(0xffffff, 0, 0.5, 6.0, 0xeaf6ff))
-	m.surface_set_material(3, Geo.mat(0xff2a3a, 0, 0.5, 4.0, 0xff2a3a))
-	return m
+	return Vehicles.mesh(kind)
 
 ## Appends a primitive to st as one body part (UV2.x = part, UV2.y = sub-part) for the walking shader.
 static func _part(st: SurfaceTool, mesh: Mesh, xf: Transform3D, part: int, sub := 0) -> void:
@@ -114,18 +80,18 @@ func _person_mesh() -> ArrayMesh:
 	return m
 
 func build(n_cars: int, n_people: int) -> void:
-	var kinds := {"car": 0, "taxi": 0, "van": 0, "bus": 0}
+	var kinds := {"car": 0, "taxi": 0, "suv": 0, "van": 0, "bus": 0}
 	var plan: Array = []
 	for i in range(n_cars):
 		var q := rng.randf()
-		var k := "bus" if q < 0.08 else ("taxi" if q < 0.2 else ("van" if q < 0.32 else "car"))
+		var k := "bus" if q < 0.08 else ("taxi" if q < 0.2 else ("van" if q < 0.3 else ("suv" if q < 0.5 else "car")))
 		plan.append(k); kinds[k] += 1
 	for k in kinds:
 		if kinds[k] == 0: continue
 		var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true; mm.mesh = _car_mesh(k); mm.instance_count = kinds[k]
 		var mi := MultiMeshInstance3D.new(); mi.multimesh = mm; root.add_child(mi)
 		mm_cars[k] = mm
-	var idx := {"car": 0, "taxi": 0, "van": 0, "bus": 0}
+	var idx := {"car": 0, "taxi": 0, "suv": 0, "van": 0, "bus": 0}
 	var cols := [Color("#e9ecef"), Color("#111317"), Color("#9aa1a8"), Color("#55595e"), Color("#1f2f4f"), Color("#8c1c1c"), Color("#2a3d33"), Color("#b8a98c")]
 	var street: Array = []
 	for i in range(roads.size()):

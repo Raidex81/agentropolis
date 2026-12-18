@@ -20,6 +20,14 @@ uniform bool has_roof_tex = false;
 uniform sampler2D wall_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform bool has_wall_tex = false;
 uniform vec3 wall_tint : source_color = vec3(1.0);
+// real facades (textures/facade_*): colour, normal, and R roughness / G window / B metallic
+uniform sampler2D f_alb : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D f_nrm : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D f_orm : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform bool has_photo = false;
+uniform vec2 f_tile = vec2(6.2, 5.8);   // metres covered by one texture (4 bays x 4 floors)
+uniform vec3 photo_tint : source_color = vec3(1.0);
+global uniform float cyber;
 
 varying vec3 wn;
 
@@ -37,6 +45,29 @@ void fragment() {
 		float n = h21(g) * 0.5 + h21(floor(UV * 1.3)) * 0.5;
 		alb = has_roof_tex ? texture(roof_tex, UV / 5.0).rgb * (0.85 + 0.25 * h21(floor(UV * 0.4))) : vec3(0.30, 0.31, 0.33) * (0.8 + 0.4 * n);
 		met = 0.0; rough = 0.9;
+	} else if (has_photo) {
+		vec2 tuv = vec2(UV.x / f_tile.x, -UV.y / f_tile.y);
+		vec3 orm = texture(f_orm, tuv).rgb;
+		alb = texture(f_alb, tuv).rgb;
+		float winm = smoothstep(0.4, 0.7, orm.g);
+		alb = mix(alb * photo_tint, alb, winm);
+		// each building has its own glass tint
+		alb = mix(alb, alb * (tint * 1.6 + 0.25), winm * 0.35);
+		rough = orm.r; met = orm.b;
+		NORMAL_MAP = texture(f_nrm, tuv).rgb;
+		NORMAL_MAP_DEPTH = 0.8;
+		// rooms lit at night: one window per bay and floor
+		vec2 id = floor(vec2(UV.x / f_tile.x * 4.0, UV.y / f_tile.y * 4.0));
+		float floor_on = step(h21(vec2(id.y, floor(id.x / 3.0)) + 0.17), lit);
+		float on = floor_on * step(h21(id + 3.1), 0.8);
+		float pick = h21(id + 7.7);
+		vec3 lc = pick < 0.6 ? vec3(1.0, 0.74, 0.45) : (pick < 0.85 ? vec3(0.8, 0.9, 1.0) : (pick < 0.93 ? vec3(1.0, 0.25, 0.75) : vec3(0.2, 0.9, 1.0)));
+		if (cyber < 0.5 && pick >= 0.85) lc = vec3(1.0, 0.8, 0.55);
+		// a room is brighter near its ceiling and has a little structure inside
+		vec2 cf = fract(vec2(UV.x / f_tile.x * 4.0, UV.y / f_tile.y * 4.0));
+		float room = 0.75 + 0.35 * cf.y + 0.15 * sin(cf.x * 9.0 + pick * 20.0);
+		em = winm * on * lc * room * (0.55 + 0.6 * h21(id + 1.3)) * glow_boost * night * 1.4;
+		alb = mix(alb, alb * 0.35, winm * on * night);
 	} else {
 		bool punched = style > 2.5;                  // walls of brick or plaster with windows cut in
 		float colw = punched ? 1.9 : (style > 1.5 ? 1.05 : (style > 0.5 ? 3.0 : 1.55));

@@ -19,3 +19,7 @@ All from [Poly Haven](https://polyhaven.com), CC0 (public domain).
 | bark | [Bark Brown 02](https://polyhaven.com/a/bark_brown_02) | Rob Tuytel | CC0 |
 | palmbark | [Palm Tree Bark](https://polyhaven.com/a/palm_tree_bark) | Dimitrios Savva, Rico Cilliers | CC0 |
 | cobble | [Cobblestone Floor 08](https://polyhaven.com/a/cobblestone_floor_08) | Rob Tuytel | CC0 |
+
+## Facades
+
+`facade_*` (glass curtain walls, ribbon windows, metal fins, brick and plaster with windows) are made by `tools/make_facades.py` from the CC0 photos above (concrete, brick, plaster, metal).

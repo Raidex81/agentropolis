@@ -227,7 +227,7 @@ static func build(g: Node3D, model: Dictionary, bld: Buildings, budget: Dictiona
 			if bld == null: continue
 			var hold := Node3D.new(); hold.transform = xf; node.add_child(hold)
 			var w := _num(p.get("width"), 1, 120, 10); var h := _num(p.get("height"), 1, 300, 30); var d := _num(p.get("depth"), 1, 120, w)
-			var o2 := {"style": int(_num(p.get("style"), 0, 3, 0)), "twist": _num(p.get("twist"), -3, 3, 0), "taper": _num(p.get("taper"), 0.1, 1, 1), "round": bool(p.get("round", false))}
+			var o2 := {"style": int(_num(p.get("style"), 0, 3, 0)), "twist": _num(p.get("twist"), -3, 3, 0), "taper": _num(p.get("taper"), 0.1, 1, 1), "round": bool(p.get("round", false)), "neon": false}
 			bld.tower(hold, w, h, d, _col(p.get("color"), Color("#8d9aa8")), _num(p.get("lit"), 0, 1, 0.6), Vector3.ZERO, o2)
 			budget.verts -= 400
 			top = maxf(top, xf.origin.y + h); continue

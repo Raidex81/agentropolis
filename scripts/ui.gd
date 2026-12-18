@@ -7,6 +7,7 @@ signal pick(key: String)
 signal toggle_info(on: bool)
 signal toggle_links(on: bool)
 signal toggle_night(on: bool)
+var night_btn: Button
 signal focus_category(cat: String)
 signal send(key: String, text: String, special: String, extra: String, consent: bool)
 
@@ -110,7 +111,7 @@ func setup(m: Node, d: Dictionary, index: Dictionary) -> void:
 		toast("Edit mode: drag your buildings to move them (R turns them), click one to change it. Press Edit again when you are done." if on else "Edit mode off: your city is saved.", 6.0)
 		if cur == "__city": open_city()
 		elif cur != "" and idx.has(cur): open(cur, main._agents_for(cur), main.conns_of(cur)))
-	var night := _btn("Night"); night.toggle_mode = true; hb.add_child(night)
+	var night := _btn("Night"); night.toggle_mode = true; hb.add_child(night); night_btn = night
 	night.toggled.connect(func(on): toggle_night.emit(on))
 	update_btn = _btn("Update"); update_btn.visible = false; hb.add_child(update_btn)
 	update_btn.add_theme_color_override("font_color", Color(0.55, 0.95, 0.6))
@@ -718,6 +719,14 @@ func open_settings() -> void:
 			Settings.set_value("graphics", i); main.apply_graphics(); note.text = notes[i]
 			if (i == 0) != (before == 0) or Settings.traffic_counts(main.mobile) != Settings.traffic_counts(main.mobile): toast("Saved. The number of cars and the airport's bustle change the next time you open Agentropolis.", 6.0))
 	d_body.add_child(note)
+	d_body.add_child(_lbl("Look of your city", 18, INK, true))
+	var lrow := HBoxContainer.new(); d_body.add_child(lrow)
+	var lg := ButtonGroup.new()
+	for opt in [["cyberpunk", "Cyberpunk"], ["classic", "Classic"]]:
+		var lb := _btn(opt[1]); lb.toggle_mode = true; lb.button_group = lg; lb.button_pressed = Settings.cyber() == (opt[0] == "cyberpunk"); lrow.add_child(lb)
+		lb.pressed.connect(func():
+			Settings.set_value("look", opt[0]); main.set_night(opt[0] == "cyberpunk"); main.apply_graphics())
+	d_body.add_child(_lbl("Cyberpunk: neon on the towers, holographic signs, wet streets that mirror the lights and a neon night. Classic: the clear daylight city.", 13, MUTE))
 	d_body.add_child(_lbl("Fog", 18, INK, true))
 	var fog := _check(); fog.text = "Fog in the distance"; fog.button_pressed = Settings.fog(); d_body.add_child(fog)
 	d_body.add_child(_lbl("Far-away buildings fade into the sky, which gives a sense of depth and hides where the map ends. Off: everything stays crisp, however far.", 13, MUTE))
