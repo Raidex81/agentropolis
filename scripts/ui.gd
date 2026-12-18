@@ -38,6 +38,16 @@ var wide := false
 var scale_ui := 1.0
 var top_flow: HFlowContainer
 var narrow := false
+var d_scroll: ScrollContainer
+## What is being typed in the side panel, so a redraw (the city feed and the Requests list refresh
+## it every so often) never wipes it: text, the cursor, the focus and how far the panel is scrolled.
+var drafts := {}
+var _drawn := ""
+var _focus_id := ""
+var _caret := Vector2i.ZERO
+## The longest suggestion the server keeps (ag_send_request cuts it there).
+const REQ_MAX := 8000
+const TITLE_MAX := 120
 
 const BG := Color(0.05, 0.08, 0.14, 0.92)
 const LINE := Color(0.11, 0.29, 0.39)
@@ -141,7 +151,7 @@ func setup(m: Node, d: Dictionary, index: Dictionary) -> void:
 	tip.add_child(tip_label)
 	# --- drawer
 	drawer = PanelContainer.new(); drawer.add_theme_stylebox_override("panel", _panel(18)); drawer.visible = false; add_child(drawer)
-	var sc := ScrollContainer.new(); sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED; drawer.add_child(sc)
+	var sc := ScrollContainer.new(); sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED; drawer.add_child(sc); d_scroll = sc
 	d_body = VBoxContainer.new(); d_body.add_theme_constant_override("separation", 10); d_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL; sc.add_child(d_body)
 	# --- toast
 	toast_label = _lbl("", 15, INK, true); toast_label.visible = false; toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -153,9 +163,56 @@ func setup(m: Node, d: Dictionary, index: Dictionary) -> void:
 
 ## Empties the side panel at once: the old texts are taken out before the new ones go in.
 func _clear_body() -> void:
+	# the same panel drawn again: remember where the writer was, to put them back there
+	_focus_id = ""
+	if _drawn == cur and cur != "":
+		var f = get_viewport().gui_get_focus_owner()
+		if f != null and d_body.is_ancestor_of(f) and f.has_meta("draft"):
+			_focus_id = str(f.get_meta("draft"))
+			if f is TextEdit: _caret = Vector2i(f.get_caret_column(), f.get_caret_line())
+			elif f is LineEdit: _caret = Vector2i(f.caret_column, 0)
+		var sv := d_scroll.scroll_vertical
+		(func():
+			await get_tree().process_frame
+			await get_tree().process_frame
+			if _drawn == cur: d_scroll.scroll_vertical = sv).call_deferred()
+	_drawn = cur
 	for ch in d_body.get_children():
 		d_body.remove_child(ch); ch.queue_free()
 	d_body.queue_sort()
+
+## Keeps a text box's text across redraws of the panel (see drafts).
+func _keep(c, id: String) -> void:
+	c.set_meta("draft", id)
+	if drafts.has(id): c.text = drafts[id]
+	if c is TextEdit: c.text_changed.connect(func(): drafts[id] = c.text)
+	elif c is LineEdit: c.text_changed.connect(func(_t): drafts[id] = c.text)
+	if _focus_id == id:
+		_focus_id = ""
+		var at := _caret
+		(func():
+			if not is_instance_valid(c) or not c.is_inside_tree(): return
+			c.grab_focus()
+			if c is TextEdit: c.set_caret_line(at.y); c.set_caret_column(at.x)
+			elif c is LineEdit: c.caret_column = at.x).call_deferred()
+
+func forget_draft(id: String) -> void:
+	drafts.erase(id)
+
+## A box to write in that grows with the text (up to most of the screen; then it scrolls inside).
+func _writer(min_h: float, ph: String, id: String, font := 15) -> TextEdit:
+	var te := TextEdit.new(); te.custom_minimum_size = Vector2(0, min_h * scale_ui); te.placeholder_text = ph
+	te.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY; te.add_theme_font_size_override("font_size", int(font * scale_ui))
+	var fit := func():
+		if not is_instance_valid(te) or not te.is_inside_tree(): return
+		var want := float(te.get_total_visible_line_count() + 1) * te.get_line_height() + 16.0 * scale_ui
+		var cap := maxf(min_h * scale_ui, get_viewport().get_visible_rect().size.y * 0.55)
+		var h := clampf(want, min_h * scale_ui, cap)
+		if absf(te.custom_minimum_size.y - h) > 0.5: te.custom_minimum_size.y = h
+	te.text_changed.connect(fit)
+	te.resized.connect(func(): fit.call_deferred())
+	_keep(te, id)
+	return te
 
 ## A tick box you can always see on the dark panels.
 static var _tick_off: ImageTexture
@@ -312,7 +369,7 @@ func hover(key: String, pos: Vector2) -> void:
 
 # ---------- the building panel ----------
 func close() -> void:
-	drawer.visible = false; cur = ""; main.on_close()
+	drawer.visible = false; cur = ""; _drawn = ""; main.on_close()
 
 func open(key: String, agents: Array, conns: Array) -> void:
 	cur = key
@@ -389,14 +446,13 @@ func open(key: String, agents: Array, conns: Array) -> void:
 		drawer.visible = true; tip.visible = false
 		return
 	d_body.add_child(_lbl("Ask Claude to work here", 16, INK, true))
-	var te := TextEdit.new(); te.custom_minimum_size = Vector2(0, 110 * scale_ui); te.placeholder_text = "E.g. make this section show the biggest discounts first"
-	te.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY; te.add_theme_font_size_override("font_size", int(15 * scale_ui)); d_body.add_child(te)
+	var te := _writer(160, "E.g. make this section show the biggest discounts first", "ask:" + key); d_body.add_child(te)
 	var ho: bool = b.handsOff or (b.parent != "" and idx.has(b.parent) and idx[b.parent].handsOff)
 	var cb := _check(); cb.name = "Consent"; cb.text = "I consent to the changes in this request (your friend's app)"; cb.visible = ho; cb.add_theme_font_size_override("font_size", int(14 * scale_ui)); d_body.add_child(cb)
 	var sendb := _btn("Send to Claude"); d_body.add_child(sendb)
 	sendb.pressed.connect(func():
 		if te.text.strip_edges().length() < 5: toast("Write what you want Claude to do."); return
-		send.emit(key, te.text.strip_edges(), "", "", cb.button_pressed); te.text = "")
+		forget_draft("ask:" + key); send.emit(key, te.text.strip_edges(), "", "", cb.button_pressed); te.text = "")
 	d_body.add_child(_lbl("Claude opens with your request ready (it is also copied, in case you need to paste it). Its agent records its progress in the city feed, so you see it working here.", 13, MUTE))
 	drawer.visible = true
 	tip.visible = false
@@ -458,14 +514,13 @@ func _open_guest(key: String, b: Dictionary, conns: Array) -> void:
 		var mine := str(b.city_id) == str(sh.me.id)
 		d_body.add_child(_lbl("Ask Claude to work here", 16, INK, true))
 		if not mine: d_body.add_child(_lbl("This is %s's app, shared with you. Claude works on it only when you send a request, and its security is not checked automatically: use Security check." % b.owner, 13, MUTE))
-		var te := TextEdit.new(); te.custom_minimum_size = Vector2(0, 100 * scale_ui); te.placeholder_text = "What should Claude do here?"
-		te.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY; te.add_theme_font_size_override("font_size", int(15 * scale_ui)); d_body.add_child(te)
+		var te := _writer(160, "What should Claude do here?", "ask:" + key); d_body.add_child(te)
 		var cb := _check(); cb.text = "I consent to the changes in this request (%s agreed)" % b.owner; cb.visible = not mine; cb.add_theme_font_size_override("font_size", int(14 * scale_ui)); d_body.add_child(cb)
 		var row := HBoxContainer.new(); d_body.add_child(row)
 		var sb := _btn("Send to Claude"); sb.size_flags_horizontal = Control.SIZE_EXPAND_FILL; row.add_child(sb)
 		sb.pressed.connect(func():
 			if te.text.strip_edges().length() < 5: toast("Write what you want Claude to do."); return
-			main.send_guest(b, te.text.strip_edges(), "", cb.button_pressed); te.text = "")
+			forget_draft("ask:" + key); main.send_guest(b, te.text.strip_edges(), "", cb.button_pressed); te.text = "")
 		if not mine:
 			var sc := _btn("Security check"); sc.size_flags_horizontal = Control.SIZE_EXPAND_FILL; row.add_child(sc)
 			sc.pressed.connect(func(): main.send_guest(b, "", "security", cb.button_pressed))
@@ -683,13 +738,11 @@ func open_city() -> void:
 				if ok: toast("Saved.", 3.0)))
 		d_body.add_child(_lbl("Ask Claude to change my city", 16, INK, true))
 		d_body.add_child(_lbl("Say what you want (new buildings, new connections, a different look...). Claude gets your city as it is now and gives you back the changed file: then press Paste a city file.", 13, MUTE))
-		var ct := TextEdit.new(); ct.custom_minimum_size = Vector2(0, 90 * scale_ui); ct.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
-		ct.placeholder_text = "E.g. add my new app Weather Now (a broadcast tower) next to my other apps, with its download link, connected to GitHub"
-		ct.add_theme_font_size_override("font_size", int(15 * scale_ui)); d_body.add_child(ct)
+		var ct := _writer(150, "E.g. add my new app Weather Now (a broadcast tower) next to my other apps, with its download link, connected to GitHub", "city-change"); d_body.add_child(ct)
 		var cg := _btn("Send to Claude"); d_body.add_child(cg)
 		cg.pressed.connect(func():
 			if ct.text.strip_edges().length() < 5: toast("Write what should change in your city.", 4.0); return
-			var pr := sh.change_prompt(ct.text.strip_edges())
+			var pr := sh.change_prompt(ct.text.strip_edges()); forget_draft("city-change")
 			DisplayServer.clipboard_set(pr)
 			if pr.length() < 6000:
 				OS.shell_open("https://claude.ai/new?q=" + pr.uri_encode()); toast("Claude is opening with your request and your city (also copied).", 7.0)
@@ -942,16 +995,25 @@ func open_requests() -> void:
 		var c: Dictionary = sh.cities[id]
 		to.add_item("%s (%s)" % [c.owner_name, "capital" if int(c.slot) == 0 else str(c.name)]); ids.append(id)
 	d_body.add_child(to)
-	var tt := _field("Title", "", "What it is about, in a few words")
+	if drafts.has("req-to") and ids.has(drafts["req-to"]): to.select(ids.find(drafts["req-to"]))
+	to.item_selected.connect(func(i): drafts["req-to"] = ids[i])
+	var tt := _field("Title", "", "What it is about, in a few words"); tt.max_length = TITLE_MAX; _keep(tt, "req-title")
 	d_body.add_child(_lbl("Your suggestion (number the points if there are several: 1. … 2. …)", 13, MUTE))
-	var bt := TextEdit.new(); bt.custom_minimum_size = Vector2(0, 140 * scale_ui); bt.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY; bt.add_theme_font_size_override("font_size", int(14 * scale_ui)); d_body.add_child(bt)
+	var bt := _writer(220, "Write as much as you need: the box grows as you write, and nothing is lost when the list refreshes.", "req-body", 14); d_body.add_child(bt)
+	var count := _lbl("", 12, MUTE)
+	var recount := func():
+		var n := bt.text.strip_edges().length()
+		count.text = "%d / %d characters" % [n, REQ_MAX] + ("  — too long: shorten it or send the rest in a second suggestion" if n > REQ_MAX else "")
+		count.add_theme_color_override("font_color", Color(1, 0.45, 0.4) if n > REQ_MAX else (WARM if n > REQ_MAX * 0.9 else MUTE))
+	bt.text_changed.connect(recount); recount.call(); d_body.add_child(count)
 	var sb := _btn("Send"); d_body.add_child(sb)
 	sb.pressed.connect(func():
 		if ids.is_empty(): toast("There is nobody else on the map yet.", 4.0); return
 		if bt.text.strip_edges().length() < 5: toast("Write your suggestion.", 4.0); return
+		if bt.text.strip_edges().length() > REQ_MAX: toast("Your suggestion is %d characters; the most is %d. Shorten it or send the rest in a second suggestion." % [bt.text.strip_edges().length(), REQ_MAX], 8.0); return
 		sh.rpc_call("ag_send_request", {"p_city": sh.me.id, "p_key": sh.me.key, "p_to": ids[to.selected], "p_title": tt.text.strip_edges(), "p_body": bt.text.strip_edges()}, func(ok, r):
 			if ok:
-				toast("Sent. You'll see the answer here.", 5.0); sh.load_requests()
+				forget_draft("req-body"); forget_draft("req-title"); toast("Sent. You'll see the answer here.", 5.0); sh.load_requests()
 			else: toast("Not sent: " + str(r), 6.0)))
 	var sent: Array = sh.sent
 	if not sent.is_empty():

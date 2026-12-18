@@ -47,6 +47,8 @@ jobs:
           ./godot --headless --path . --import
           ./godot --headless --path . --quit-after 120 2>&1 | tee run.log
           if grep -q "SCRIPT ERROR" run.log; then echo "Script errors"; exit 1; fi
+          ./godot --headless --path . --script res://tests/shared_test.gd
+          ./godot --headless --path . --script res://tests/draft_test.gd
 
       - name: Export
         run: |
