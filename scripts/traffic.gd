@@ -97,7 +97,7 @@ func build(n_cars: int, n_people: int) -> void:
 	for i in range(roads.size()):
 		if not roads[i].drive: street.append(i)
 	for k in plan:
-		var c: Color = Color("#f2c14e") if k == "taxi" else (Color("#dfe3e6") if k == "bus" else cols[rng.randi() % cols.size()])
+		var c: Color = Color("#f2c14e") if k == "taxi" else ([Color("#e9e6dc"), Color("#b8202a"), Color("#e8b923")][rng.randi() % 3] if k == "bus" else cols[rng.randi() % cols.size()])
 		var ri: int = street[rng.randi() % street.size()]
 		var car := {"kind": k, "i": idx[k], "r": ri, "s": rng.randf() * roads[ri].len, "dir": 1 if rng.randf() < 0.5 else -1,
 			"v": (4.5 + rng.randf()) if k == "bus" else (6 + rng.randf() * 3.5), "cur": 0.0, "inside": 0.0, "pos": Vector3.ZERO, "yaw": 0.0, "snap": true}

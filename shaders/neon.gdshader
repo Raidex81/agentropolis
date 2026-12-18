@@ -18,6 +18,6 @@ void fragment() {
 	// a tube now and then stutters, like old neon
 	float k = floor(TIME * 9.0);
 	float flick = step(0.985, h11(k + floor(COLOR.a * 40.0))) * 0.75;
-	float e = power * breathe * (1.0 - flick) * mix(0.55, 1.0, night);
+	float e = power * breathe * (1.0 - flick) * mix(0.18, 1.0, night);
 	ALBEDO = COLOR.rgb * e;
 }

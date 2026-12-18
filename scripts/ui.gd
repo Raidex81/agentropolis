@@ -727,6 +727,9 @@ func open_settings() -> void:
 		lb.pressed.connect(func():
 			Settings.set_value("look", opt[0]); main.set_night(opt[0] == "cyberpunk"); main.apply_graphics())
 	d_body.add_child(_lbl("Cyberpunk: neon on the towers, holographic signs, wet streets that mirror the lights and a neon night. Classic: the clear daylight city.", 13, MUTE))
+	var nm := _check(); nm.text = "Names floating over the buildings"; nm.button_pressed = Settings.names(); d_body.add_child(nm)
+	nm.toggled.connect(func(on): Settings.set_value("names", on); main.apply_names())
+	d_body.add_child(_lbl("Off, the city looks like a real one: point at a building (or tap it) to see what it is.", 13, MUTE))
 	d_body.add_child(_lbl("Fog", 18, INK, true))
 	var fog := _check(); fog.text = "Fog in the distance"; fog.button_pressed = Settings.fog(); d_body.add_child(fog)
 	d_body.add_child(_lbl("Far-away buildings fade into the sky, which gives a sense of depth and hides where the map ends. Off: everything stays crisp, however far.", 13, MUTE))

@@ -38,13 +38,13 @@ void fragment() {
 	float edge = 1.0 - abs(dot(normalize(NORMAL), normalize(VIEW)));
 	if (ragged > 0.5 && leaf * 0.7 + fine * 0.3 < edge * 0.75 - 0.08) discard;
 	vec3 c = COLOR.rgb;
-	c *= 0.55 + 0.6 * clump;                       // clumps in light and in shade
+	c *= 0.35 + 0.8 * clump;                       // clumps in light and in deep shade
 	c *= 0.8 + 0.35 * leaf;                        // single leaves
 	c = mix(c, c * vec3(1.15, 1.2, 0.8), smoothstep(0.65, 0.9, fine) * 0.6);   // fresh, yellower tips
 	ALBEDO = c;
 	ROUGHNESS = 0.75;
 	SPECULAR = 0.25;
-	BACKLIGHT = c * 0.45;
+	BACKLIGHT = c * vec3(0.5, 0.6, 0.25);
 	// leaf facets catch the light differently
 	NORMAL = normalize(NORMAL + (vec3(n3(lp * 9.0), n3(lp * 9.0 + 11.0), n3(lp * 9.0 + 23.0)) - 0.5) * 0.9 * ragged);
 }

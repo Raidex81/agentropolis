@@ -94,6 +94,34 @@ static func mesh(kind: String) -> ArrayMesh:
 			S[2].append_from(tyre, 0, xf)
 			S[5].append_from(rim, 0, xf.translated(Vector3(sd * 0.006, 0, 0)))
 			S[2].append_from(hub, 0, xf.translated(Vector3(sd * 0.012, 0, 0)))
+	# ---- body detail: wheel-arch openings, door shut lines, window pillars ----
+	var belt_at := func(u: float) -> Vector2:
+		# belt and roof heights at u along the length (linear between stations)
+		for i in range(st.size() - 1):
+			var a: Array = st[i]; var b: Array = st[i + 1]
+			if u >= float(a[0]) and u <= float(b[0]):
+				var t := (u - float(a[0])) / maxf(0.0001, float(b[0]) - float(a[0]))
+				return Vector2(lerpf(float(a[1]), float(b[1]), t), lerpf(float(a[2]), float(b[2]), t))
+		return Vector2(float(st[0][1]), float(st[0][2]))
+	var arch := Geo.cyl(R + 0.08, R + 0.08, 0.05, 16)
+	for z in axles:
+		for sd in [-1, 1]:
+			S[2].append_from(arch, 0, Transform3D(Basis(Vector3.FORWARD, PI / 2), Vector3(sd * (W * 0.5 + 0.004), R, z)))
+	if kind != "bus":
+		var doors: Array = [0.17, -0.03, -0.24] if kind in ["car", "taxi", "suv"] else [0.24, 0.05]
+		for u in doors:
+			var bt: Vector2 = belt_at.call(u)
+			var y_lo: float = y0 + 0.16; var y_hi: float = bt.x - 0.04
+			for sd in [-1, 1]:
+				S[2].append_from(Geo.box(0.012, y_hi - y_lo, 0.018), 0, Transform3D(Basis(), Vector3(sd * (W * 0.5 + 0.002), (y_lo + y_hi) * 0.5, u * L)))
+				# door handle
+				S[5].append_from(Geo.box(0.02, 0.03, 0.12), 0, Transform3D(Basis(), Vector3(sd * (W * 0.5 + 0.01), bt.x - 0.12, u * L - 0.18)))
+		# the B pillar between the side windows
+		var bp: Vector2 = belt_at.call(-0.03)
+		if bp.y > bp.x + 0.1:
+			for sd in [-1, 1]:
+				var xw: float = W * 0.5 * (0.97 + float(p.roofw)) * 0.5
+				S[2].append_from(Geo.box(0.03, bp.y - bp.x, 0.09), 0, Transform3D(Basis(Vector3.FORWARD, -sd * 0.18), Vector3(sd * xw, (bp.x + bp.y) * 0.5, -0.03 * L)))
 	# ---- bumpers, grille, plates ----
 	var bh := y0 + 0.2
 	S[2].append_from(Geo.box(W * 0.9, 0.15, 0.1), 0, Transform3D(Basis(), Vector3(0, bh, front)))
@@ -126,7 +154,7 @@ static func mesh(kind: String) -> ArrayMesh:
 		"bus":
 			# front and rear screens, destination sign, side window posts, doors
 			S[1].append_from(Geo.box(W * 0.9, 1.45, 0.04), 0, Transform3D(Basis(), Vector3(0, 1.75, front + 0.02)))
-			S[6].append_from(Geo.box(W * 0.7, 0.22, 0.05), 0, Transform3D(Basis(), Vector3(0, 2.5, front + 0.03)))
+			S[3].append_from(Geo.box(W * 0.7, 0.22, 0.05), 0, Transform3D(Basis(), Vector3(0, 2.5, front + 0.03)))
 			S[1].append_from(Geo.box(W * 0.8, 0.9, 0.04), 0, Transform3D(Basis(), Vector3(0, 1.9, rear - 0.02)))
 			for k in range(9):
 				var z: float = rear + 0.6 + k * (L - 1.4) / 8.0
@@ -142,9 +170,11 @@ static func mesh(kind: String) -> ArrayMesh:
 		"suv":
 			for sd in [-0.32, 0.32]:
 				S[5].append_from(Geo.box(0.05, 0.05, L * 0.55), 0, Transform3D(Basis(), Vector3(sd * W, 1.6, -0.15)))
-	# underglow, the neon of the city's nights
-	if kind in ["car", "suv"]:
-		S[6].append_from(Geo.box(W * 0.8, 0.02, L * 0.7), 0, Transform3D(Basis(), Vector3(0, 0.08, 0)))
+	if kind == "bus":
+		# a painted band above the windows and a darker skirt, like a real city bus
+		for sd in [-1, 1]:
+			S[0].append_from(Geo.box(0.04, 0.34, L - 0.2), 0, Transform3D(Basis(), Vector3(sd * W * 0.475, 2.45, 0)))
+			S[2].append_from(Geo.box(0.03, 0.22, L - 1.0), 0, Transform3D(Basis(), Vector3(sd * (W * 0.5 + 0.01), 0.5, 0)))
 	# ---- commit ----
 	var m := ArrayMesh.new()
 	var mats := _mats()
@@ -184,7 +214,7 @@ static var _mat_list: Array = []
 static func _mats() -> Array:
 	if not _mat_list.is_empty(): return _mat_list
 	var paint := StandardMaterial3D.new()
-	paint.vertex_color_use_as_albedo = true; paint.metallic = 0.6; paint.roughness = 0.28
+	paint.vertex_color_use_as_albedo = true; paint.metallic = 0.45; paint.roughness = 0.35
 	paint.clearcoat_enabled = true; paint.clearcoat = 1.0; paint.clearcoat_roughness = 0.06
 	paint.metallic_specular = 0.7
 	var glass := StandardMaterial3D.new()

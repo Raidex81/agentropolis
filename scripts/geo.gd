@@ -39,7 +39,7 @@ static func unlit(c, alpha := 1.0) -> StandardMaterial3D:
 
 ## Ground and wall materials: real photo textures (textures/, CC0) when present, drawn ones otherwise.
 ## 0 grass, 1 asphalt, 2 paving, 3 concrete, 4 stone plaza, 5 sand, 6 river bed, 7 brick, 8 plaster, 9 metal, 10 wood
-const TEX_ROLE := {0: ["grass", 14.0, Color(0.62, 0.92, 0.5)], 1: ["asphalt", 7.0, Color(0.82, 0.82, 0.84)], 2: ["paving", 2.6, Color(1, 1, 1)],
+const TEX_ROLE := {0: ["grass", 14.0, Color(0.6, 0.78, 0.52)], 1: ["asphalt", 7.0, Color(0.82, 0.82, 0.84)], 2: ["paving", 2.6, Color(1, 1, 1)],
 	3: ["concrete", 6.0, Color(1, 1, 1)], 4: ["plaza", 3.2, Color(1, 0.98, 0.95)], 5: ["sand", 6.0, Color(1, 0.95, 0.85)], 6: ["riverbed", 10.0, Color(0.8, 0.85, 0.8)],
 	7: ["brick", 3.0, Color(1, 1, 1)], 8: ["plaster", 4.0, Color(1, 1, 1)], 9: ["metal", 4.0, Color(1, 1, 1)], 10: ["wood", 2.0, Color(1, 1, 1)]}
 const TERRAIN := preload("res://shaders/terrain.gdshader")

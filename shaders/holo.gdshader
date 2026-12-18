@@ -16,6 +16,6 @@ void fragment() {
 	float edge = max(smoothstep(0.06, 0.0, min(uv.x, 1.0 - uv.x)), smoothstep(0.06, 0.0, min(uv.y, 1.0 - uv.y)));
 	float grid = smoothstep(0.03, 0.0, abs(fract(uv.x * 12.0) - 0.5) - 0.47) * 0.25;
 	float glitch = step(0.97, fract(sin(floor(TIME * 7.0 + seed) * 12.9898) * 43758.5)) * 0.5;
-	float a = (0.12 + 0.18 * scan + sweep * 0.5 + edge * 0.9 + grid) * (1.0 - glitch) * mix(0.6, 1.0, night);
+	float a = (0.12 + 0.18 * scan + sweep * 0.5 + edge * 0.9 + grid) * (1.0 - glitch) * mix(0.25, 1.0, night);
 	ALBEDO = color * a * 1.6;
 }

@@ -85,7 +85,7 @@ static func plant(root: Node3D, trees: Array, beds: Array, rng: RandomNumberGene
 			var t: Array = all_trunks[i]
 			mm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ONE * t[2]), Vector3(t[0], 0.9 * t[2], t[1])))
 		_inst(root, mm, bark, not mobile)
-	for spec in [["broad", crown, 0.27, 0.42, 0.2], ["pine", pine, 0.36, 0.35, 0.16], ["cyp", cyp, 0.33, 0.3, 0.15], ["birch", birch, 0.2, 0.5, 0.36], ["bush", bush, 0.27, 0.42, 0.2]]:
+	for spec in [["broad", crown, 0.22, 0.55, 0.2], ["pine", pine, 0.3, 0.45, 0.13], ["cyp", cyp, 0.27, 0.4, 0.13], ["birch", birch, 0.18, 0.55, 0.32], ["bush", bush, 0.21, 0.5, 0.18]]:
 		var list: Array = groups[spec[0]]
 		if list.is_empty(): continue
 		var mm2 := _mm(spec[1], list.size(), true)

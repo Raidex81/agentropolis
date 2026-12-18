@@ -96,8 +96,12 @@ func _ready() -> void:
 	feed.released.connect(func(repo, tag): take_off(repo, tag))
 	feed.update_ready.connect(func(v): ui.show_update(v))
 	shared = SharedMap.new(self); shared.ui = ui; add_child(shared)
-	if mobile:
-		links.visible = false   # the connection lines cost a lot on a phone: off until Connections is pressed
+	if mobile or Settings.cyber():
+		# the connection lines: off until Connections is pressed (they cost a lot on a phone,
+		# and the realistic look keeps the skyline clear)
+		ui.links_btn.set_pressed_no_signal(false)
+		_set_links(false)
+	apply_names()
 	Geo.cull_small.call_deferred(self)
 	Trace.mark("ready (first picture next)")
 	ui.set_status("%d buildings · %d connections · connecting to the city feed…" % [data.buildings.size(), links.list.size()])
@@ -145,6 +149,15 @@ func apply_graphics() -> void:
 	env.glow_enabled = l >= 1
 	if not mobile:
 		env.ssao_enabled = l >= 1; env.ssil_enabled = l >= 2; env.ssr_enabled = l >= 2
+		# global illumination: sunlight bouncing off streets and walls (High and Ultra, desktop only)
+		env.sdfgi_enabled = l >= 2 and OS.get_environment("NO_SDFGI") == ""
+		env.sdfgi_use_occlusion = true
+		env.sdfgi_cascades = 4 if l == 2 else 6
+		env.sdfgi_min_cell_size = 0.6 if l == 2 else 0.4
+		env.sdfgi_energy = 0.9
+		env.sdfgi_bounce_feedback = 0.4
+		env.ssao_intensity = 2.2; env.ssao_power = 1.8; env.ssao_detail = 0.6
+		env.ssr_fade_in = 0.1; env.ssr_fade_out = 2.0
 		RenderingServer.environment_set_ssao_quality(RenderingServer.ENV_SSAO_QUALITY_MEDIUM if l <= 2 else RenderingServer.ENV_SSAO_QUALITY_HIGH, true, 0.5, 2, 50, 300)
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = ([180.0, 260.0, 260.0, 340.0] if mobile else [220.0, 340.0, 450.0, 600.0])[l]
@@ -152,8 +165,8 @@ func apply_graphics() -> void:
 	RenderingServer.directional_shadow_atlas_set_size(([1024, 2048, 2048, 4096] if mobile else [2048, 4096, 4096, 8192])[l], l >= 2)
 	RenderingServer.directional_soft_shadow_filter_set_quality([RenderingServer.SHADOW_QUALITY_HARD, RenderingServer.SHADOW_QUALITY_SOFT_LOW, RenderingServer.SHADOW_QUALITY_SOFT_HIGH, RenderingServer.SHADOW_QUALITY_SOFT_ULTRA][l])
 	vp.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_2X, Viewport.MSAA_4X][l] if not mobile else (Viewport.MSAA_DISABLED if l < 2 else Viewport.MSAA_2X)
-	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if l <= 2 else Viewport.SCREEN_SPACE_AA_DISABLED
-	vp.use_taa = l >= 3 and not mobile
+	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if l <= 1 else Viewport.SCREEN_SPACE_AA_DISABLED
+	vp.use_taa = l >= 2 and not mobile
 	# Low draws the 3D picture at 75 % of the screen and sharpens it back up (FSR): far fewer pixels to fill
 	# fewer pixels to draw: Low draws the 3D picture smaller and sharpens it back up (FSR); phones have
 	# very dense screens, so they draw at a fraction of it at every level
@@ -183,14 +196,15 @@ func _cyber_grade() -> GradientTexture1D:
 func set_night(on: bool) -> void:
 	is_night = on
 	var cy := Settings.cyber()
+	env.ambient_light_sky_contribution = 1.0
 	RenderingServer.global_shader_parameter_set("night", 1.0 if on else 0.0)
 	RenderingServer.global_shader_parameter_set("cyber", 1.0 if cy else 0.0)
 	RenderingServer.global_shader_parameter_set("wet", (1.0 if on else 0.45) if cy else 0.0)
 	get_tree().call_group("cyber_only", "set_visible", cy)
 	if ui and ui.get("night_btn") != null: ui.night_btn.set_pressed_no_signal(on)
-	env.adjustment_color_correction = _cyber_grade() if cy else null
-	env.adjustment_saturation = 1.22 if cy else 1.12
-	env.adjustment_contrast = 1.12 if cy else 1.06
+	env.adjustment_color_correction = _cyber_grade() if cy and on else null
+	env.adjustment_saturation = (1.12 if on else 0.98) if cy else 1.05
+	env.adjustment_contrast = 1.08 if cy else 1.04
 	env.glow_bloom = (0.06 if on else 0.03) if cy else 0.02
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE if cy and on else Environment.GLOW_BLEND_MODE_SOFTLIGHT
 	var sky := Sky.new()
@@ -224,12 +238,13 @@ func set_night(on: bool) -> void:
 		sky.sky_material = ps
 		env.ambient_light_energy = 1.0; env.tonemap_exposure = 1.0; env.glow_intensity = 0.35; env.glow_hdr_threshold = 1.3
 		if cy:
-			# a hazy, smoggy afternoon with a golden light
-			ps.turbidity = 16.0; ps.mie_coefficient = 0.012; ps.mie_color = Color(1.0, 0.75, 0.55); ps.rayleigh_coefficient = 1.6
-			env.glow_intensity = 0.55; env.glow_hdr_threshold = 1.0
+			# a clear late afternoon: a strong low sun, long shadows, a light haze on the horizon
+			ps.turbidity = 10.0; ps.mie_coefficient = 0.006; ps.mie_color = Color(1.0, 0.85, 0.7); ps.rayleigh_coefficient = 2.0
+			env.ambient_light_energy = 0.9; env.tonemap_exposure = 0.95; env.glow_intensity = 0.25; env.glow_hdr_threshold = 1.4
+			env.ambient_light_sky_contribution = 1.0
 		env.fog_light_color = Color(0.74, 0.82, 0.93); env.fog_sun_scatter = 0.12
-		sun.light_color = Color(1.0, 0.96, 0.9) if not cy else Color(1.0, 0.86, 0.7); sun.light_energy = 2.2; sun.rotation_degrees = Vector3(-47, -135, 0) if not cy else Vector3(-28, -135, 0)
-		fill.light_color = Color(0.6, 0.72, 1.0); fill.light_energy = 0.18; fill.rotation_degrees = Vector3(-55, 45, 0)
+		sun.light_color = Color(1.0, 0.96, 0.9) if not cy else Color(1.0, 0.9, 0.78); sun.light_energy = 2.2 if not cy else 3.2; sun.rotation_degrees = Vector3(-47, -135, 0) if not cy else Vector3(-32, -128, 0)
+		fill.light_color = Color(0.6, 0.72, 1.0); fill.light_energy = 0.18 if not cy else 0.0; fill.rotation_degrees = Vector3(-55, 45, 0)
 	env.sky = sky
 	_fog()
 
@@ -262,7 +277,15 @@ func _label(b: Dictionary) -> void:
 	sub.visibility_range_end = l.visibility_range_end
 	l.add_child(sub)
 	add_child(l)
+	l.visible = Settings.names()
 	labels[b.key] = l
+
+## Names floating over the buildings (Settings): off keeps the city looking real; the hover card and the
+## info view still name every building.
+func apply_names() -> void:
+	var on := Settings.names()
+	for k in labels:
+		if is_instance_valid(labels[k]): labels[k].visible = on
 
 func _info_disc(b: Dictionary) -> void:
 	var q := PlaneMesh.new(); q.size = Vector2(b.pad[0], b.pad[1])
@@ -354,7 +377,7 @@ func set_moved(m: Dictionary) -> void:
 		if bool(b.get("hidden", false)) == h: continue
 		b["hidden"] = h
 		if is_instance_valid(b.node): b.node.visible = not h
-		if labels.has(b.key): labels[b.key].visible = not h
+		if labels.has(b.key): labels[b.key].visible = not h and Settings.names()
 	for k in moved_signs.keys():
 		if not m.has(k):
 			moved_signs[k].free(); moved_signs.erase(k)
@@ -857,8 +880,7 @@ func _shots(dt: float) -> void:
 			if a == "--night": set_night(true)
 			if a == "--day": set_night(false)
 			if a == "--nolinks":
-				links.visible = false
-				if shared.links: shared.links.visible = false
+				_set_links(false)
 			if a == "--upd": ui.show_update("1.1.3")
 			if a.begins_with("--open="): _open_later = a.substr(7)
 			if a == "--settings": ui.open_settings()

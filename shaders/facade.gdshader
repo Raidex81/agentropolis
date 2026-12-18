@@ -52,7 +52,7 @@ void fragment() {
 		float winm = smoothstep(0.4, 0.7, orm.g);
 		alb = mix(alb * photo_tint, alb, winm);
 		// each building has its own glass tint
-		alb = mix(alb, alb * (tint * 1.6 + 0.25), winm * 0.35);
+		alb = mix(alb, alb * (tint * 1.6 + 0.25), winm * 0.12);
 		rough = orm.r; met = orm.b;
 		NORMAL_MAP = texture(f_nrm, tuv).rgb;
 		NORMAL_MAP_DEPTH = 0.8;

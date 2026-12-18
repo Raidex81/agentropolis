@@ -8,7 +8,7 @@ static var data := {}
 
 static func _load() -> void:
 	if not data.is_empty(): return
-	data = {"graphics": 0 if OS.has_feature("mobile") else 2, "fog": false, "fps": false, "look": "cyberpunk"}
+	data = {"graphics": 0 if OS.has_feature("mobile") else 2, "fog": false, "fps": false, "look": "cyberpunk", "names": false}
 	if FileAccess.file_exists(FILE):
 		var j = JSON.parse_string(FileAccess.get_file_as_string(FILE))
 		if j is Dictionary:
@@ -16,6 +16,7 @@ static func _load() -> void:
 			if j.has("fog"): data.fog = bool(j.fog)
 			if j.has("fps"): data.fps = bool(j.fps)
 			if j.has("look"): data.look = str(j.look)
+			if j.has("names"): data.names = bool(j.names)
 	data.graphics = clampi(int(data.graphics), 0, 3)
 
 static func save() -> void:
@@ -31,6 +32,9 @@ static func fog() -> bool:
 ## The capital's look: "cyberpunk" (neon, wet streets, a neon night) or "classic".
 static func cyber() -> bool:
 	_load(); return str(data.get("look", "cyberpunk")) == "cyberpunk"
+
+static func names() -> bool:
+	_load(); return bool(data.get("names", false))
 
 static func show_fps() -> bool:
 	_load(); return bool(data.fps)
