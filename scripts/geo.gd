@@ -185,7 +185,8 @@ static func cull_small(n: Node) -> void:
 		var g := c as GeometryInstance3D
 		if g is MultiMeshInstance3D or g.visibility_range_end > 0.0: continue
 		if g is Label3D:
-			g.visibility_range_end = 420.0; continue
+			if g.visibility_range_begin <= 0.0: g.visibility_range_end = 420.0
+			continue
 		var sz := g.get_aabb().size * g.global_transform.basis.get_scale()
 		var m := maxf(sz.x, maxf(sz.y, sz.z))
 		if m < 2.5: g.visibility_range_end = 120.0

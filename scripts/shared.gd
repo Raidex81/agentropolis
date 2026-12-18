@@ -639,7 +639,7 @@ func _draw_city(c: Dictionary) -> void:
 		tr.build(mini(tr_roads.size(), 10 if mobile else 28), mini(tr_roads.size() * 2, 16 if mobile else 50))
 		traffics[c.id] = tr
 	if int(ex.get("model_rules", 1)) > 2:
-		var up := Geo.label("UPDATE AGENTROPOLIS TO SEE THIS CITY AS ITS OWNER MADE IT", Color("#ffd84a"), 40, 10); up.pixel_size = 0.0008; up.position = Vector3(ctr.x, 30, ctr.y); G.add_child(up)
+		var up := Geo.label("UPDATE AGENTROPOLIS TO SEE THIS CITY AS ITS OWNER MADE IT", Color("#ffd84a"), 40, 10); up.pixel_size = 0.0007; up.position = Vector3(ctr.x, 14, ctr.y + 150); up.visibility_range_begin = 380.0; G.add_child(up)
 	# an empty plot says what to do
 	if c.buildings.is_empty():
 		var own := str(c.id) == str(me.get("id", ""))
@@ -647,10 +647,13 @@ func _draw_city(c: Dictionary) -> void:
 		e.pixel_size = 0.0008; e.position = Vector3(ctr.x, 5, ctr.y)
 		var e2 := Geo.label("Click here, or press My city › Paste your city file" if own else "Their city is on its way", Color(0.9, 0.93, 1.0), 32, 8)
 		e2.pixel_size = e.pixel_size; e2.offset = Vector2(0, -64); e.add_child(e2); G.add_child(e)
-	# its name, high above the middle of the plot, so you always know whose city it is
-	var l := Geo.label(str(c.name).to_upper(), col.lightened(0.45), 72, 14)
-	l.pixel_size = 0.0009; l.position = Vector3(ctr.x, 58, ctr.y)
-	var sub := Geo.label("%s's city" % c.owner_name, Color(0.86, 0.9, 1.0), 34, 8); sub.pixel_size = l.pixel_size; sub.offset = Vector2(0, -70)
+	# its name, at the plot's front edge, shown only from afar (zoomed out over the map): close up it
+	# disappears, so it never covers the city you are looking at
+	var l := Geo.label(str(c.name).to_upper(), col.lightened(0.45), 56, 12)
+	l.pixel_size = 0.0008; l.position = Vector3(ctr.x, 16, ctr.y + 175)
+	l.visibility_range_begin = 380.0
+	var sub := Geo.label("%s's city" % c.owner_name, Color(0.86, 0.9, 1.0), 30, 8); sub.pixel_size = l.pixel_size; sub.offset = Vector2(0, -58)
+	sub.visibility_range_begin = 380.0
 	l.add_child(sub); G.add_child(l)
 
 const RW := 1.6
@@ -1002,6 +1005,7 @@ func can_edit(b: Dictionary) -> bool:
 	return str(b.city_id) == str(me.id) or (b.shared_with as Array).has(str(me.id))
 
 ## Requests between cities: only the sender and the receiver can read them (with their city keys).
+var _req_sig := ""
 func load_requests() -> void:
 	if me.is_empty(): return
 	rpc_call("ag_requests", {"p_city": me.id, "p_key": me.key}, func(ok, r):
@@ -1013,7 +1017,12 @@ func load_requests() -> void:
 		if ui:
 			ui.set_requests_badge(now_new)
 			if now_new > before and before >= 0 and req_t > 0: ui.toast("New request from %s: press Requests at the top." % str(inbox[0].from_owner), 8.0)
-			if ui.cur == "__req": ui.open_requests())
+			# the open panel is redrawn only when something changed (ticked boxes stay ticked)
+			var sig := JSON.stringify([inbox, sent])
+			if sig != _req_sig:
+				_req_sig = sig
+				if ui.cur == "__req": ui.open_requests()
+				elif ui.cur == "__reqhist": ui.open_request_history())
 
 ## A popup when someone answers one of my requests (only once per answer).
 func _answers() -> void:

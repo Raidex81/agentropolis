@@ -958,10 +958,14 @@ func open_requests() -> void:
 	wide = true; _layout()
 	_clear_body()
 	_head("Between cities", "Requests")
-	var inbox: Array = sh.inbox
+	# only what still needs a decision stays here; treated and refused ones move to the history
+	var inbox: Array = sh.inbox.filter(func(x): return str(x.status) in OPEN_STATES)
+	var closed: int = sh.inbox.size() - inbox.size() + sh.sent.filter(func(x): return not (str(x.status) in OPEN_STATES)).size()
+	var hb := _btn("Request history: treated and refused (%d)  ›" % closed); hb.alignment = HORIZONTAL_ALIGNMENT_LEFT; d_body.add_child(hb)
+	hb.pressed.connect(func(): open_request_history())
 	var picks := []   # [request, item index or -1, CheckBox]
-	d_body.add_child(_lbl("Received (%d)" % inbox.size(), 18, INK, true))
-	if inbox.is_empty(): d_body.add_child(_lbl("No requests yet. Friends send them from My city's map with Requests › Send a suggestion.", 13, MUTE))
+	d_body.add_child(_lbl("Waiting for you (%d)" % inbox.size(), 18, INK, true))
+	if inbox.is_empty(): d_body.add_child(_lbl("Nothing waiting. Treated and refused requests are in the history above; friends send new ones from My city's map with Requests › Send a suggestion.", 13, MUTE))
 	for r in inbox:
 		var box := VBoxContainer.new(); box.size_flags_horizontal = Control.SIZE_EXPAND_FILL; d_body.add_child(box)
 		var cb := _check(); cb.text = "%s — %s" % [r.title, r.from_owner]; cb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -996,7 +1000,7 @@ func open_requests() -> void:
 			ok.pressed.connect(func(): _act([r], {}, "apply"))
 			an.pressed.connect(func(): _act([r], {}, "analyse"))
 		no.pressed.connect(func(): _refuse([r]))
-		if str(r.status) in ["accepted", "partly", "analysing"]:
+		if str(r.status) == "analysing":
 			var dn := _btn("Mark as done"); dn.flat = true; box.add_child(dn)
 			dn.pressed.connect(func(): sh.rpc_call("ag_decide", {"p_city": sh.me.id, "p_key": sh.me.key, "p_request": r.id, "p_status": "done"}, func(_ok, _r): sh.load_requests()))
 		box.add_child(HSeparator.new())
@@ -1057,17 +1061,56 @@ func open_requests() -> void:
 			if ok:
 				forget_draft("req-body"); forget_draft("req-title"); toast("Sent. You'll see the answer here.", 5.0); sh.load_requests()
 			else: toast("Not sent: " + str(r), 6.0)))
-	var sent: Array = sh.sent
+	var sent: Array = sh.sent.filter(func(x): return str(x.status) in OPEN_STATES)
 	if not sent.is_empty():
-		d_body.add_child(_lbl("Sent (%d)" % sent.size(), 16, INK, true))
+		d_body.add_child(_lbl("Sent, waiting for an answer (%d)" % sent.size(), 16, INK, true))
 		for r in sent:
 			var st2: String = {"new": "not read yet", "analysing": "being analysed", "accepted": "accepted", "partly": "partly accepted", "refused": "refused", "done": "done"}.get(str(r.status), str(r.status))
 			d_body.add_child(_lbl("· %s → %s: %s%s" % [r.title, r.to_owner, st2, (" — \"%s\"" % r.reply) if str(r.reply) != "" else ""], 13, MUTE))
 	drawer.visible = true
 
+const OPEN_STATES := ["new", "analysing"]
+const STATE_NAMES := {"new": "not read yet", "analysing": "being analysed", "accepted": "accepted and applied", "partly": "partly accepted", "refused": "refused", "done": "done"}
+
+## Request history: every request that was treated (accepted, partly accepted, done) or refused,
+## received and sent, newest first, with the answer and the points that were chosen.
+func open_request_history() -> void:
+	var sh: SharedMap = main.shared
+	cur = "__reqhist"; cur_b = {}
+	wide = true; _layout()
+	_clear_body()
+	_head("Between cities", "Request history")
+	var back := _btn("‹  Back to Requests"); back.alignment = HORIZONTAL_ALIGNMENT_LEFT; d_body.add_child(back)
+	back.pressed.connect(func(): open_requests())
+	var got: Array = sh.inbox.filter(func(x): return not (str(x.status) in OPEN_STATES))
+	var gave: Array = sh.sent.filter(func(x): return not (str(x.status) in OPEN_STATES))
+	d_body.add_child(_lbl("Received (%d)" % got.size(), 18, INK, true))
+	if got.is_empty(): d_body.add_child(_lbl("No treated or refused requests yet.", 13, MUTE))
+	for r in got: _history_entry(r, "From %s (%s)" % [r.get("from_owner", "?"), r.get("from_name", "")])
+	d_body.add_child(_lbl("Sent (%d)" % gave.size(), 18, INK, true))
+	if gave.is_empty(): d_body.add_child(_lbl("No answers to your requests yet.", 13, MUTE))
+	for r in gave: _history_entry(r, "To %s (%s)" % [r.get("to_owner", "?"), r.get("to_name", "")])
+	drawer.visible = true
+
+func _history_entry(r: Dictionary, who: String) -> void:
+	var box := VBoxContainer.new(); box.size_flags_horizontal = Control.SIZE_EXPAND_FILL; d_body.add_child(box)
+	var st := str(r.status)
+	var col: Color = Color("#ff8a7a") if st == "refused" else Color("#7fe3a0")
+	box.add_child(_lbl(str(r.get("title", "")), 16, INK, true))
+	var when := str(r.get("decided_at", "")) if r.get("decided_at") != null else ""
+	box.add_child(_lbl("%s · sent %s · %s%s" % [who, str(r.get("created_at", "")).substr(0, 10), STATE_NAMES.get(st, st), (" on " + when.substr(0, 10)) if when != "" else ""], 12, col))
+	var ch = r.get("choice")
+	if st == "partly" and ch is Array and not (ch as Array).is_empty():
+		box.add_child(_lbl("Points accepted: " + ", ".join((ch as Array).map(func(i): return str(int(i) + 1))), 13, MUTE))
+	if r.get("reply") != null and str(r.reply) != "": box.add_child(_lbl("Answer: \"%s\"" % str(r.reply), 13, MUTE))
+	if r.has("body") and str(r.body) != "":
+		var rd := _btn("Read all of it"); rd.flat = true; rd.alignment = HORIZONTAL_ALIGNMENT_LEFT; box.add_child(rd)
+		rd.pressed.connect(func(): _read_all(r))
+	box.add_child(HSeparator.new())
+
 ## The whole request in a big window, to read it calmly.
 func _read_all(r: Dictionary) -> void:
-	var dlg := AcceptDialog.new(); dlg.title = "%s — from %s" % [r.title, r.from_owner]; dlg.ok_button_text = "Close"
+	var dlg := AcceptDialog.new(); dlg.title = "%s — %s" % [r.title, ("from " + str(r.from_owner)) if r.has("from_owner") else ("to " + str(r.get("to_owner", "")))]; dlg.ok_button_text = "Close"
 	var te := TextEdit.new(); te.text = str(r.body); te.editable = false; te.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
 	te.custom_minimum_size = Vector2(minf(760.0 * scale_ui, get_viewport().get_visible_rect().size.x - 60), minf(480.0 * scale_ui, get_viewport().get_visible_rect().size.y - 160))
 	te.add_theme_font_size_override("font_size", int(15 * scale_ui))

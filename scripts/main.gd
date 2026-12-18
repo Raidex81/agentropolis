@@ -211,6 +211,11 @@ func _label(b: Dictionary) -> void:
 	if b.sub:
 		l.visibility_range_end = 95.0 if mobile else 140.0
 		l.visibility_range_end_margin = 10.0
+	elif b.has("city_slot"):
+		# a friend's building names show when you look at that city; from far away only the city's name does
+		l.visibility_range_end = 380.0
+	else:
+		l.visibility_range_end = 700.0
 	var sub := Geo.label(Buildings.CATS[cat].name if not b.sub else (b.kind.split(" · ")[-1] if not b.ind else "Outside source"), c, 24, 8)
 	sub.pixel_size = l.pixel_size
 	sub.offset = Vector2(0, -44)
@@ -821,8 +826,12 @@ func _shots(dt: float) -> void:
 					"body": "Olá Alfredo! Pus a minha cidade no Agentropolis («Organizátor City») e fiz-lhe um aeroporto (o prédio com a chave «aeroporto»).\nGostava que, como na capital, descolasse de lá um avião quando eu lanço uma versão nova. Hoje isso só funciona para as 4 apps\nque estão na lista REPOS do scripts/feed.gd e só a partir do aeroporto da capital. Sugestão (pede ao Claude no teu repositório):\n\n1. Releases de todas as cidades: além da lista REPOS fixa, vigiar também o campo «repo» dos prédios de todas as cidades do mapa\n   (categorias app e version), à vez e com calma (por exemplo, um repositório a cada 30–60 s), por causa do limite da API do GitHub\n   sem chave (60 pedidos por hora).\n2. Descolar do aeroporto da cidade certa: quando sai uma release de um prédio de uma cidade, o avião (com o nome e a cor da app)\n   descola do prédio com a chave «aeroporto» dessa cidade; se a cidade não tiver aeroporto, descola do aeroporto da capital.\n3. (Opcional) Versões fora do GitHub: um campo «version_url» nos prédios.\n\nOs meus repositórios com releases: DarkWolfP/organizator-download e DarkWolfP/manutencao-pc-download. Obrigado!"},
 					{"id": "r3", "from": "z", "from_name": "Ana Town", "from_owner": "Ana", "title": "More land: plot 7", "kind": "land", "payload": {"action": "land", "slot": 7}, "status": "new", "choice": [], "reply": "", "created_at": "2026-12-11T19:00:00", "body": "I would like one more plot of land (plot 7)."},
 					{"id": "r2", "from": "y", "from_name": "City of agents", "from_owner": "Ivo", "title": "Night lights", "status": "accepted", "choice": [], "reply": "", "created_at": "2026-12-11T16:00:00", "body": "Could the streets in friends' cities have lamps at night?"}]
-				shared.sent = [{"title": "Shared D&D tower", "to_owner": "Ivo", "status": "partly", "reply": "Done the first point"}]
-				ui.set_requests_badge(1); ui.open_requests()
+				shared.sent = [{"title": "Shared D&D tower", "to_owner": "Ivo", "to_name": "City of agents", "status": "partly", "choice": [0], "reply": "Done the first point", "created_at": "2026-12-10T10:00:00", "decided_at": "2026-12-11T09:00:00", "body": "1. Share the tower\n2. Add lights"},
+					{"title": "Bridge to my city", "to_owner": "Paulo", "status": "new", "reply": "", "created_at": "2026-12-12T10:00:00"}]
+				shared.inbox.append({"id": "r4", "from": "y", "from_name": "City of agents", "from_owner": "Ivo", "title": "Bigger river", "status": "refused", "choice": [], "reply": "Not now, the river is fine as it is.", "created_at": "2026-12-09T16:00:00", "decided_at": "2026-12-10T08:00:00", "body": "Could the river be wider?"})
+				ui.set_requests_badge(1)
+				if "--history" in OS.get_cmdline_user_args(): ui.open_request_history()
+				else: ui.open_requests()
 			if a == "--print-prompt": var pp: String = shared.change_prompt("make my city with my apps A and B"); print("PROMPT LEN ", pp.length()); print(pp.substr(pp.find("Buildings already"), 600))
 			if a == "--busy": _on_agents([{"task_id": "t1", "building": "riftgate-deals", "kind": "bug", "state": "working", "updated_at": "2026-12-11T13:00"}, {"task_id": "t2", "building": "yliop", "kind": "request", "state": "working", "updated_at": "2026-12-11T13:00"}])
 		if _shot == "": _shot = "-"
