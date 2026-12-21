@@ -159,7 +159,19 @@ func _lamps(lamps: Array) -> void:
 		mm.set_instance_transform(i, tr)
 		mh.set_instance_transform(i, tr * Transform3D(Basis(), Vector3(0.85, 3.5, 0)))
 	var a1 := MultiMeshInstance3D.new(); a1.multimesh = mm; a1.material_override = Geo.mat(0x26303f, 0.6, 0.4); root.add_child(a1)
-	var a2 := MultiMeshInstance3D.new(); a2.multimesh = mh; a2.material_override = Geo.mat(0xffe3b0, 0, 0.5, 5.0); a2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; root.add_child(a2)
+	var hm := ShaderMaterial.new(); hm.shader = preload("res://shaders/lamphead.gdshader")
+	var a2 := MultiMeshInstance3D.new(); a2.multimesh = mh; a2.material_override = hm; a2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; root.add_child(a2)
+	# the pool of light each lamp throws on the ground at night
+	var pool := QuadMesh.new(); pool.size = Vector2(11.0, 11.0); pool.orientation = PlaneMesh.FACE_Y
+	var mp := MultiMesh.new(); mp.transform_format = MultiMesh.TRANSFORM_3D; mp.mesh = pool; mp.instance_count = lamps.size()
+	for i in range(lamps.size()):
+		var p: Vector2 = lamps[i][0]; var a: float = lamps[i][1]
+		var tr := Transform3D(Basis(Vector3.UP, -a), Vector3(p.x, 0, p.y))
+		mp.set_instance_transform(i, tr * Transform3D(Basis(), Vector3(1.6, 0.14, 0)))
+	var pm := ShaderMaterial.new(); pm.shader = preload("res://shaders/lightpool.gdshader")
+	var a3 := MultiMeshInstance3D.new(); a3.multimesh = mp; a3.material_override = pm; a3.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	a3.visibility_range_end = 700.0
+	root.add_child(a3)
 
 func _traffic_lights() -> void:
 	for x in data.xings:
