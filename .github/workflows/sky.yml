@@ -1,0 +1,85 @@
+# Real photographed skies (CC0 HDRIs from Poly Haven) for the capital: one for the day, one for the night.
+# Each is turned into a panorama the app can show (sky/<name>.jpg, a 2k copy for phones) plus where the
+# sun or moon is in the photo (sky/<name>.json), so the city's sunlight comes from the same place.
+name: Fetch skies
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sky:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Skies
+        run: |
+          set -e
+          pip install --quiet opencv-python-headless numpy pillow
+          mkdir -p sky tools/previews && touch tools/previews/.gdignore
+          python3 - <<'PY'
+          import json, urllib.request, io, os, cv2, numpy as np
+          from PIL import Image, ImageDraw
+          UA = {"User-Agent": "Agentropolis"}
+          def get(url, t=120):
+              return urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=t).read()
+          hd = json.loads(get("https://api.polyhaven.com/assets?t=hdris"))
+          pure = sorted([k for k in hd if "puresky" in k], key=lambda k: -hd[k].get("download_count", 0))
+          # contact sheet of the photographed skies, to choose others later
+          th = []
+          for k in pure[:48]:
+              try: th.append((k, Image.open(io.BytesIO(get(f"https://cdn.polyhaven.com/asset_img/thumbs/{k}.png?width=320&height=160"))).convert("RGB").resize((320, 160))))
+              except Exception: pass
+          if th:
+              cols = 6; rows = (len(th) + cols - 1) // cols
+              sh = Image.new("RGB", (cols * 320, rows * 180), (30, 30, 30)); dr = ImageDraw.Draw(sh)
+              for i, (k, im) in enumerate(th):
+                  x, y = (i % cols) * 320, (i // cols) * 180
+                  sh.paste(im, (x, y)); dr.text((x + 4, y + 163), k[:44], fill=(255, 255, 255))
+              sh.save("tools/previews/skies.jpg", quality=80)
+          def choose(prefs, test):
+              for p in prefs:
+                  if p in hd: return p
+              for k in sorted(hd, key=lambda k: -hd[k].get("download_count", 0)):
+                  if test(k, hd[k]): return k
+          day = choose(["qwantani_afternoon_puresky", "kloofendal_48d_partly_cloudy_puresky", "kloppenheim_06_puresky"],
+                       lambda k, v: "puresky" in k and "partly" in k)
+          night = choose(["kloppenheim_02_puresky", "rogland_clear_night", "satara_night_no_lamps", "dikhololo_night"],
+                         lambda k, v: "night" in k)
+          credits = []
+          for name, aid, exposure in [("day", day, 0.55), ("night", night, 0.25)]:
+              f = json.loads(get("https://api.polyhaven.com/files/" + aid))
+              url = f["hdri"]["4k"]["hdr"]["url"]
+              open("/tmp/s.hdr", "wb").write(get(url, 600))
+              hdr = cv2.imread("/tmp/s.hdr", cv2.IMREAD_ANYDEPTH | cv2.IMREAD_COLOR)[:, :, ::-1].astype(np.float32)
+              h, w = hdr.shape[:2]
+              lum = hdr.mean(axis=2)
+              # the sun (or moon): the brightest spot in the upper half
+              blur = cv2.GaussianBlur(lum[: h // 2], (0, 0), 3)
+              y, x = np.unravel_index(np.argmax(blur), blur.shape)
+              sun = {"u": (x + 0.5) / w, "v": (y + 0.5) / h, "peak": float(blur[y, x])}
+              # expose for the sky (not the sun), then a gentle filmic curve
+              med = float(np.median(lum[: h // 2]))
+              img = hdr * (exposure / max(med, 1e-6))
+              img = img / (1.0 + img * 0.35)
+              img = np.clip(img / (1.0 / 1.35), 0, 1) ** (1 / 2.2)
+              out = (img[:, :, ::-1] * 255).astype(np.uint8)
+              cv2.imwrite(f"sky/{name}.jpg", out, [cv2.IMWRITE_JPEG_QUALITY, 90])
+              cv2.imwrite(f"sky/{name}_2k.jpg", cv2.resize(out, (2048, 1024), interpolation=cv2.INTER_AREA), [cv2.IMWRITE_JPEG_QUALITY, 88])
+              sun["asset"] = aid
+              json.dump(sun, open(f"sky/{name}.json", "w"), indent=1)
+              a = hd[aid]
+              credits.append(f"| {name} | [{a.get('name', aid)}](https://polyhaven.com/a/{aid}) | {', '.join(a.get('authors', {}).keys())} | CC0 |")
+              print(name, aid, sun)
+          open("sky/CREDITS.md", "w").write("# Skies\n\nPhotographed skies (HDRIs) from [Poly Haven](https://polyhaven.com), CC0 (public domain).\n\n| Used for | Sky | Authors | Licence |\n|---|---|---|---|\n" + "\n".join(credits) + "\n")
+          PY
+          ls -la sky
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add sky tools/previews
+          git commit -m "Skies: real photographed skies (CC0, Poly Haven)" || echo "nothing new"
+          git pull --rebase && git push
