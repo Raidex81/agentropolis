@@ -149,8 +149,9 @@ func apply_graphics() -> void:
 	env.glow_enabled = l >= 1
 	if not mobile:
 		env.ssao_enabled = l >= 1; env.ssil_enabled = l >= 2; env.ssr_enabled = l >= 2
-		# global illumination: sunlight bouncing off streets and walls (High and Ultra, desktop only)
-		env.sdfgi_enabled = l >= 2 and OS.get_environment("NO_SDFGI") == ""
+		# SDFGI stays off: on the city's big flat towers it leaves whole walls black in the shade.
+		# Bounced light comes from the sky (with its sunlit ground) and screen-space indirect light instead.
+		env.sdfgi_enabled = false
 		env.sdfgi_use_occlusion = true
 		env.sdfgi_cascades = 4 if l == 2 else 6
 		env.sdfgi_min_cell_size = 0.6 if l == 2 else 0.4
@@ -215,8 +216,9 @@ func set_night(on: bool) -> void:
 		sm.ground_horizon_color = Color(0.3, 0.1, 0.25); sm.ground_bottom_color = Color(0.02, 0.015, 0.03); sm.sky_curve = 0.06
 		sm.sky_energy_multiplier = 1.0
 		sky.sky_material = sm
-		env.ambient_light_energy = 0.6; env.tonemap_exposure = 1.25; env.glow_intensity = 1.0; env.glow_hdr_threshold = 0.85
-		env.fog_light_color = Color(0.32, 0.12, 0.3); env.fog_sun_scatter = 0.0
+		_photo_sky(sky, "night")
+		env.ambient_light_energy = 0.6; env.tonemap_exposure = 1.15; env.glow_intensity = 0.6; env.glow_hdr_threshold = 1.15
+		env.fog_light_color = Color(0.07, 0.06, 0.1); env.fog_sun_scatter = 0.0
 		sun.light_color = Color(0.45, 0.7, 1.0); sun.light_energy = 0.3; sun.rotation_degrees = Vector3(-38, -128, 0)
 		fill.light_color = Color(0.3, 0.85, 1.0); fill.light_energy = 0.08; fill.rotation_degrees = Vector3(-35, 40, 0)
 		env.sky = sky
@@ -231,6 +233,13 @@ func set_night(on: bool) -> void:
 		env.fog_light_color = Color(0.2, 0.22, 0.3); env.fog_sun_scatter = 0.0
 		sun.light_color = Color(0.62, 0.7, 1.0); sun.light_energy = 0.35; sun.rotation_degrees = Vector3(-38, -128, 0)
 		fill.light_color = Color(1.0, 0.75, 0.5); fill.light_energy = 0.12; fill.rotation_degrees = Vector3(-60, 40, 0)
+	elif _photo_sky(sky, "day"):
+		# a real photographed sky; the sunlight comes from where the sun is in the photo
+		env.ambient_light_energy = 1.0; env.tonemap_exposure = 1.0; env.glow_intensity = 0.25; env.glow_hdr_threshold = 1.4
+		env.fog_light_color = Color(0.74, 0.8, 0.88); env.fog_sun_scatter = 0.1
+		sun.light_color = Color(1.0, 0.93, 0.84); sun.light_energy = 3.0
+		_aim_sun("day", -35.0)
+		fill.light_energy = 0.0
 	else:
 		var ps := PhysicalSkyMaterial.new()
 		ps.rayleigh_coefficient = 2.2; ps.mie_coefficient = 0.004; ps.mie_eccentricity = 0.8; ps.turbidity = 8.0
@@ -248,13 +257,56 @@ func set_night(on: bool) -> void:
 	env.sky = sky
 	_fog()
 
+## The real photographed skies (sky/, CC0 HDRIs from Poly Haven, see .github/workflows/sky.yml).
+var _sky_mats := {}
+func _photo_sky(sky: Sky, name: String) -> bool:
+	if not _sky_mats.has(name):
+		var path := "res://sky/%s%s.jpg" % [name, "_2k" if OS.has_feature("mobile") else ""]
+		if not ResourceLoader.exists(path): path = "res://sky/%s.jpg" % name
+		if not ResourceLoader.exists(path):
+			_sky_mats[name] = null
+		else:
+			var pm := PanoramaSkyMaterial.new(); pm.panorama = load(path); pm.filter = true
+			pm.energy_multiplier = 2.6 if name == "day" else 0.3
+			_sky_mats[name] = pm
+	if _sky_mats[name] == null: return false
+	sky.sky_material = _sky_mats[name]
+	sky.process_mode = Sky.PROCESS_MODE_QUALITY
+	return true
+
+## Points the sunlight from where the sun is in the photographed sky (sky/<name>.json, written by the sky workflow).
+func _aim_sun(name: String, fallback_pitch: float) -> void:
+	var f := FileAccess.open("res://sky/%s.json" % name, FileAccess.READ)
+	if f == null: return
+	var j = JSON.parse_string(f.get_as_text())
+	if typeof(j) != TYPE_DICTIONARY: return
+	# Godot's panorama: u runs round the horizon from +Z towards +X, v from the zenith down
+	var th: float = float(j.get("v", 0.3)) * PI
+	var ph: float = float(j.get("u", 0.0)) * TAU
+	var d := Vector3(sin(th) * sin(ph), cos(th), sin(th) * cos(ph))
+	var elev := rad_to_deg(asin(clampf(d.y, -1.0, 1.0)))
+	if elev < 6.0 or elev > 80.0: d = Vector3(d.x, 0, d.z).normalized().rotated(Vector3(d.z, 0, -d.x).normalized(), deg_to_rad(-fallback_pitch))
+	sun.basis = Basis.looking_at(-d.normalized(), Vector3.UP if absf(d.y) < 0.99 else Vector3.FORWARD)
+
+## The haze of distance: always there far away, so the end of the map melts into the horizon like a
+## real city seen from a hill; nothing near the camera is fogged. Fog on (Settings) brings it closer.
+func _far_haze() -> void:
+	if rig == null: return
+	var near := 160.0 if Settings.fog() else 420.0
+	env.fog_depth_begin = rig._dist + near
+	env.fog_depth_end = rig._dist + near + 1500.0
+
 ## Fog on: far things fade into the sky. Off: the fog stays switched on with no thickness at all
 ## (switching it off outright, or keeping it off the sky, turns the picture black on some graphics drivers).
 func _fog() -> void:
-	var on := Settings.fog()
-	env.fog_density = (0.0009 if is_night else 0.00028) if on else 0.0
-	env.fog_aerial_perspective = (0.2 if is_night else 0.35) if on else 0.0
-	env.fog_sky_affect = 1.0
+	env.fog_enabled = true
+	env.fog_mode = Environment.FOG_MODE_DEPTH
+	env.fog_density = 1.0
+	env.fog_depth_curve = 1.8
+	# far away the haze takes the colour of the sky behind it (day); at night the city's glow
+	env.fog_aerial_perspective = 0.7 if is_night else 0.85
+	env.fog_sky_affect = 0.0
+	_far_haze()
 
 # ---------- labels and the info view ----------
 func _label(b: Dictionary) -> void:
@@ -911,6 +963,7 @@ func _shots(dt: float) -> void:
 
 # ---------- every frame ----------
 func _process(dt: float) -> void:
+	_far_haze()
 	t += dt
 	Trace.frame()
 	if drag_key != "" and not drag_on:

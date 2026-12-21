@@ -78,6 +78,7 @@ jobs:
               print(name, aid, sun)
           open("sky/CREDITS.md", "w").write("# Skies\n\nPhotographed skies (HDRIs) from [Poly Haven](https://polyhaven.com), CC0 (public domain).\n\n| Used for | Sky | Authors | Licence |\n|---|---|---|---|\n" + "\n".join(credits) + "\n")
           PY
+          python3 tools/sky_ground.py sky/day.jpg sky/day_2k.jpg
           ls -la sky
       - name: Commit
         run: |

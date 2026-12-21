@@ -59,14 +59,18 @@ void fragment() {
 		// rooms lit at night: one window per bay and floor
 		vec2 id = floor(vec2(UV.x / f_tile.x * 4.0, UV.y / f_tile.y * 4.0));
 		float floor_on = step(h21(vec2(id.y, floor(id.x / 3.0)) + 0.17), lit);
-		float on = floor_on * step(h21(id + 3.1), 0.8);
+		float on = floor_on * step(h21(id + 3.1), 0.55);
 		float pick = h21(id + 7.7);
 		vec3 lc = pick < 0.6 ? vec3(1.0, 0.74, 0.45) : (pick < 0.85 ? vec3(0.8, 0.9, 1.0) : (pick < 0.93 ? vec3(1.0, 0.25, 0.75) : vec3(0.2, 0.9, 1.0)));
 		if (cyber < 0.5 && pick >= 0.85) lc = vec3(1.0, 0.8, 0.55);
 		// a room is brighter near its ceiling and has a little structure inside
 		vec2 cf = fract(vec2(UV.x / f_tile.x * 4.0, UV.y / f_tile.y * 4.0));
-		float room = 0.75 + 0.35 * cf.y + 0.15 * sin(cf.x * 9.0 + pick * 20.0);
-		em = winm * on * lc * room * (0.55 + 0.6 * h21(id + 1.3)) * glow_boost * night * 1.4;
+		// a lit room: brighter under the ceiling, furniture and people darker against the light lower down,
+		// curtains or blinds dimming some of them
+		float room = 0.35 + 0.65 * smoothstep(0.1, 0.9, cf.y);
+		room *= 1.0 - 0.55 * step(0.55, h21(id + 9.1)) * smoothstep(0.45, 0.2, cf.y) * step(0.3, fract(cf.x * 2.0 + pick));
+		float dim = mix(0.25, 1.0, step(0.35, h21(id + 4.4)));
+		em = winm * on * lc * room * dim * (0.35 + 0.4 * h21(id + 1.3)) * glow_boost * night * 0.75;
 		alb = mix(alb, alb * 0.35, winm * on * night);
 	} else {
 		bool punched = style > 2.5;                  // walls of brick or plaster with windows cut in
