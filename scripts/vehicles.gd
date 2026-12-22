@@ -27,6 +27,54 @@ const PROFILES := {
 
 static var _cache := {}
 
+## Real vehicle models (models/vehicles, CC BY from Sketchfab): which ones each kind of traffic uses.
+const MODELS := {"car": ["sedan", "hatchback", "compact", "coupe", "wagon", "sedan", "hatchback", "sport"],
+	"suv": ["suv", "offroad", "pickup", "minivan"], "taxi": ["taxi"], "van": ["van"], "bus": ["bus"]}
+static var _models := {}
+
+## The real model for a name, merged into one mesh (one surface per material) for a MultiMesh;
+## null when the model is missing.
+static func model(name: String) -> ArrayMesh:
+	if _models.has(name): return _models[name]
+	var path := "res://models/vehicles/%s.glb" % name
+	var out: ArrayMesh = null
+	if ResourceLoader.exists(path):
+		var ps = load(path)
+		if ps is PackedScene:
+			var root: Node3D = ps.instantiate()
+			var groups := {}   # material -> SurfaceTool
+			var order: Array = []
+			for mi in root.find_children("*", "MeshInstance3D", true, false):
+				var m: MeshInstance3D = mi
+				if m.mesh == null: continue
+				var xf := _rel_xform(m, root)
+				for si in range(m.mesh.get_surface_count()):
+					var mat: Material = m.get_active_material(si)
+					if not groups.has(mat):
+						var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+						groups[mat] = st; order.append(mat)
+					groups[mat].append_from(m.mesh, si, xf)
+			out = ArrayMesh.new()
+			for mat in order:
+				var st: SurfaceTool = groups[mat]
+				st.commit(out)
+				var mm: Material = mat
+				if mm is BaseMaterial3D:
+					mm = (mm as BaseMaterial3D).duplicate()
+					(mm as BaseMaterial3D).cull_mode = BaseMaterial3D.CULL_DISABLED
+				out.surface_set_material(out.get_surface_count() - 1, mm)
+			root.free()
+	_models[name] = out
+	return out
+
+static func _rel_xform(n: Node3D, root: Node3D) -> Transform3D:
+	var t := Transform3D()
+	var cur: Node = n
+	while cur != null and cur != root:
+		if cur is Node3D: t = (cur as Node3D).transform * t
+		cur = cur.get_parent()
+	return t
+
 static func mesh(kind: String) -> ArrayMesh:
 	if _cache.has(kind): return _cache[kind]
 	var p: Dictionary = PROFILES.get(kind, PROFILES["car"])

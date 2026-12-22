@@ -732,11 +732,13 @@ func open_settings() -> void:
 	d_body.add_child(_lbl("Off, the city looks like a real one: point at a building (or tap it) to see what it is.", 13, MUTE))
 	d_body.add_child(_lbl("Fog", 18, INK, true))
 	var fog := _check(); fog.text = "Fog in the distance"; fog.button_pressed = Settings.fog(); d_body.add_child(fog)
-	d_body.add_child(_lbl("Far-away buildings fade into the sky, which gives a sense of depth and hides where the map ends. Off: everything stays crisp, however far.", 13, MUTE))
+	d_body.add_child(_lbl("The far-off haze always hides where the map ends; on, it comes closer for a hazier day.", 13, MUTE))
 	fog.toggled.connect(func(on): Settings.set_value("fog", on); main.apply_graphics())
 	var fps := _check(); fps.text = "Show frames per second"; fps.button_pressed = Settings.show_fps(); d_body.add_child(fps)
 	fps.toggled.connect(func(on): Settings.set_value("fps", on); fps_lbl.visible = on)
 	d_body.add_child(_lbl("Saved on this device only; your friends keep their own settings.", 13, MUTE))
+	d_body.add_child(_lbl("Credits", 18, INK, true))
+	d_body.add_child(_lbl("Vehicles from Sketchfab, CC BY 4.0: \"Generic passenger car pack\" by comrade1280, \"Generic Town Bus\" by own.guest, \"European Delivery Van\" by evan.hiltz, \"2001 Crown Victoria Taxi Game Prop\" by haoliu95 (re-oriented, re-painted and simplified). Photo textures and skies from Poly Haven (CC0).", 12, MUTE))
 	drawer.visible = true; tip.visible = false
 
 func open_city() -> void:

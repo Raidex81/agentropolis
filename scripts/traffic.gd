@@ -86,23 +86,41 @@ func build(n_cars: int, n_people: int) -> void:
 		var q := rng.randf()
 		var k := "bus" if q < 0.08 else ("taxi" if q < 0.2 else ("van" if q < 0.3 else ("suv" if q < 0.5 else "car")))
 		plan.append(k); kinds[k] += 1
-	for k in kinds:
-		if kinds[k] == 0: continue
-		var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true; mm.mesh = _car_mesh(k); mm.instance_count = kinds[k]
+	# each vehicle gets a real model of its kind (models/vehicles); the drawn shapes are the fallback,
+	# and what phones on Low graphics use
+	var real := not (OS.has_feature("mobile") and Settings.level() == 0)
+	var model_of: Array = []
+	var counts := {}
+	for k in plan:
+		var m: String = "draw:" + k
+		if real:
+			var opts: Array = Vehicles.MODELS.get(k, [])
+			if not opts.is_empty():
+				var pick: String = opts[rng.randi() % opts.size()]
+				if Vehicles.model(pick) != null: m = pick
+		model_of.append(m)
+		counts[m] = counts.get(m, 0) + 1
+	for m in counts:
+		var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true
+		mm.mesh = _car_mesh(m.substr(5)) if m.begins_with("draw:") else Vehicles.model(m)
+		mm.instance_count = counts[m]
 		var mi := MultiMeshInstance3D.new(); mi.multimesh = mm; root.add_child(mi)
-		mm_cars[k] = mm
-	var idx := {"car": 0, "taxi": 0, "suv": 0, "van": 0, "bus": 0}
+		mm_cars[m] = mm
+	var idx := {}
 	var cols := [Color("#e9ecef"), Color("#111317"), Color("#9aa1a8"), Color("#55595e"), Color("#1f2f4f"), Color("#8c1c1c"), Color("#2a3d33"), Color("#b8a98c")]
 	var street: Array = []
 	for i in range(roads.size()):
 		if not roads[i].drive: street.append(i)
-	for k in plan:
+	for pi in range(plan.size()):
+		var k: String = plan[pi]
+		var m: String = model_of[pi]
+		if not idx.has(m): idx[m] = 0
 		var c: Color = Color("#f2c14e") if k == "taxi" else ([Color("#e9e6dc"), Color("#b8202a"), Color("#e8b923")][rng.randi() % 3] if k == "bus" else cols[rng.randi() % cols.size()])
 		var ri: int = street[rng.randi() % street.size()]
-		var car := {"kind": k, "i": idx[k], "r": ri, "s": rng.randf() * roads[ri].len, "dir": 1 if rng.randf() < 0.5 else -1,
+		var car := {"kind": k, "m": m, "i": idx[m], "r": ri, "s": rng.randf() * roads[ri].len, "dir": 1 if rng.randf() < 0.5 else -1,
 			"v": (4.5 + rng.randf()) if k == "bus" else (6 + rng.randf() * 3.5), "cur": 0.0, "inside": 0.0, "pos": Vector3.ZERO, "yaw": 0.0, "snap": true}
-		mm_cars[k].set_instance_color(idx[k], c)
-		idx[k] += 1
+		mm_cars[m].set_instance_color(idx[m], c)
+		idx[m] += 1
 		cars.append(car)
 	mm_people = MultiMesh.new(); mm_people.transform_format = MultiMesh.TRANSFORM_3D; mm_people.use_colors = true; mm_people.use_custom_data = true; mm_people.mesh = _person_mesh(); mm_people.instance_count = n_people
 	var mp := MultiMeshInstance3D.new(); mp.multimesh = mm_people; mp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; root.add_child(mp)
@@ -171,7 +189,7 @@ func step(dt: float) -> void:
 		by_road[key].append(c)
 	var counters := {}
 	for c in cars:
-		var mm: MultiMesh = mm_cars[c.kind]
+		var mm: MultiMesh = mm_cars[c.m]
 		if c.inside > 0:
 			c.inside -= dt
 			if c.inside <= 0:
