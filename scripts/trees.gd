@@ -78,47 +78,72 @@ static func plant(root: Node3D, trees: Array, beds: Array, rng: RandomNumberGene
 	var frond := _frond()
 	var palm_trunk := Geo.cyl(0.1, 0.17, 4.6, 7)
 
-	var all_trunks: Array = groups.broad + groups.pine + groups.cyp
-	if all_trunks.size() > 0:
-		var mm := _mm(trunk, all_trunks.size(), false)
-		for i in range(all_trunks.size()):
-			var t: Array = all_trunks[i]
-			mm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ONE * t[2]), Vector3(t[0], 0.9 * t[2], t[1])))
-		_inst(root, mm, bark, not mobile)
+	# real trees (models/props, CC BY) near the camera; the drawn ones beyond, where they are a few pixels
+	var real := {}
+	if not mobile:
+		for k in [["broad", ["oak"]], ["pine", ["pine"]], ["cyp", ["poplar"]], ["birch", ["oak"]]]:
+			var ms: Array = []
+			for n in k[1]:
+				var m := Models.mesh("res://models/props/%s.glb" % n)
+				if m != null: ms.append(m)
+			if not ms.is_empty(): real[k[0]] = ms
+	var NEAR := 80.0
+	var trunk_items: Array = []
+	var real_items := {}
+	for k in ["broad", "pine", "cyp"]:
+		for t in groups[k]:
+			trunk_items.append([Transform3D(Basis().scaled(Vector3.ONE * t[2]), Vector3(t[0], 0.9 * t[2], t[1])), real.has(k)])
+	# trunks of trees that have a real model fade out where the real one takes over
+	var tr_real: Array = []; var tr_draw: Array = []
+	for it in trunk_items:
+		if it[1]: tr_real.append([it[0]])
+		else: tr_draw.append([it[0]])
+	if not tr_draw.is_empty(): Models.chunked(root, trunk, tr_draw, 80.0, 0.0, 0.0, not mobile, bark)
+	if not tr_real.is_empty(): Models.chunked(root, trunk, tr_real, 80.0, NEAR, 0.0, not mobile, bark)
 	for spec in [["broad", crown, 0.22, 0.55, 0.2], ["pine", pine, 0.3, 0.45, 0.13], ["cyp", cyp, 0.27, 0.4, 0.13], ["birch", birch, 0.18, 0.55, 0.32], ["bush", bush, 0.21, 0.5, 0.18]]:
 		var list: Array = groups[spec[0]]
 		if list.is_empty(): continue
-		var mm2 := _mm(spec[1], list.size(), true)
+		var items: Array = []
 		for i in range(list.size()):
 			var t: Array = list[i]
 			var s: float = t[2]
-			var b := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s * (0.9 + rng.randf() * 0.25), s))
-			mm2.set_instance_transform(i, Transform3D(b, Vector3(t[0], 0, t[1])))
-			mm2.set_instance_color(i, Color.from_hsv(spec[2] + rng.randf() * 0.06, spec[3] + rng.randf() * 0.15, spec[4] + rng.randf() * 0.12))
-		_inst(root, mm2, leaf, not mobile)
+			var yaw := rng.randf() * TAU
+			var b := Basis(Vector3.UP, yaw).scaled(Vector3(s, s * (0.9 + rng.randf() * 0.25), s))
+			items.append([Transform3D(b, Vector3(t[0], 0, t[1])), Color.from_hsv(spec[2] + rng.randf() * 0.06, spec[3] + rng.randf() * 0.15, spec[4] + rng.randf() * 0.12)])
+			if real.has(spec[0]):
+				var opts: Array = real[spec[0]]
+				var which: int = rng.randi() % opts.size()
+				if not real_items.has(opts[which]): real_items[opts[which]] = []
+				real_items[opts[which]].append([Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3.ONE * s * (0.85 + rng.randf() * 0.3)), Vector3(t[0], 0, t[1]))])
+		Models.chunked(root, spec[1], items, 80.0, NEAR if real.has(spec[0]) else 0.0, 0.0, not mobile, leaf, true)
+	for m in real_items:
+		Models.chunked(root, m, real_items[m], 80.0, 0.0, NEAR, true)
 	if groups.birch.size() > 0:
-		var mb := _mm(Geo.cyl(0.07, 0.11, 3.2, 6), groups.birch.size(), false)
-		for i in range(groups.birch.size()):
-			var t: Array = groups.birch[i]
-			mb.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ONE * t[2]), Vector3(t[0], 1.6 * t[2], t[1])))
-		_inst(root, mb, Geo.mat(0xe8e4da, 0, 0.8), not mobile)
+		var bi: Array = []
+		for t in groups.birch:
+			bi.append([Transform3D(Basis().scaled(Vector3.ONE * t[2]), Vector3(t[0], 1.6 * t[2], t[1]))])
+		Models.chunked(root, Geo.cyl(0.07, 0.11, 3.2, 6), bi, 80.0, NEAR if real.has("birch") else 0.0, 0.0, not mobile, Geo.mat(0xe8e4da, 0, 0.8))
 	if groups.palm.size() > 0:
-		var pt := _mm(palm_trunk, groups.palm.size(), false)
-		var pf := _mm(frond, groups.palm.size() * 7, true)
-		var fi := 0
+		# the real palm (models/props/palm.glb, CC BY) near the camera, the drawn one far away
+		var real_palm: ArrayMesh = null if mobile else Models.mesh("res://models/props/palm.glb")
+		var near := 80.0 if real_palm != null else 0.0
+		var trunks: Array = []; var fronds: Array = []; var reals: Array = []
 		for i in range(groups.palm.size()):
 			var t: Array = groups.palm[i]
 			var s: float = t[2]
 			var lean := (rng.randf() - 0.5) * 0.25
 			var tb := Basis(Vector3(1, 0, 0), lean).scaled(Vector3.ONE * s)
-			pt.set_instance_transform(i, Transform3D(tb, Vector3(t[0], 2.3 * s, t[1])))
+			trunks.append([Transform3D(tb, Vector3(t[0], 2.3 * s, t[1]))])
 			var top := Vector3(t[0], 0, t[1]) + tb * Vector3(0, 4.6, 0)
 			var col := Color.from_hsv(0.28 + rng.randf() * 0.05, 0.5, 0.3 + rng.randf() * 0.08)
 			for k in range(7):
-				pf.set_instance_transform(fi, Transform3D(Basis(Vector3.UP, k / 7.0 * TAU + rng.randf() * 0.3).scaled(Vector3.ONE * s * (0.85 + rng.randf() * 0.3)), top))
-				pf.set_instance_color(fi, col); fi += 1
-		_inst(root, pt, _bark("palmbark", Color(0.8, 0.72, 0.62)), not mobile)
-		_inst(root, pf, frond_mat, not mobile)
+				fronds.append([Transform3D(Basis(Vector3.UP, k / 7.0 * TAU + rng.randf() * 0.3).scaled(Vector3.ONE * s * (0.85 + rng.randf() * 0.3)), top), col])
+			if real_palm != null:
+				reals.append([Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * s * (0.9 + rng.randf() * 0.2)), Vector3(t[0], 0, t[1]))])
+		Models.chunked(root, palm_trunk, trunks, 80.0, near, 0.0, not mobile, _bark("palmbark", Color(0.8, 0.72, 0.62)))
+		Models.chunked(root, frond, fronds, 80.0, near, 0.0, not mobile, frond_mat, true)
+		if real_palm != null:
+			Models.chunked(root, real_palm, reals, 80.0, 0.0, near, true)
 	if beds.size() > 0:
 		var fm := _mm(Geo.sphere(0.16, 6), beds.size() * 9, true)
 		var pal := [Color("#e53950"), Color("#f2c14e"), Color("#f4f1ea"), Color("#b05ad8"), Color("#ff8a3d"), Color("#e86aa8")]

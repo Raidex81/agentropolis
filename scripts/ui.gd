@@ -738,7 +738,7 @@ func open_settings() -> void:
 	fps.toggled.connect(func(on): Settings.set_value("fps", on); fps_lbl.visible = on)
 	d_body.add_child(_lbl("Saved on this device only; your friends keep their own settings.", 13, MUTE))
 	d_body.add_child(_lbl("Credits", 18, INK, true))
-	d_body.add_child(_lbl("Vehicles from Sketchfab, CC BY 4.0: \"Generic passenger car pack\" by comrade1280, \"Generic Town Bus\" by own.guest, \"European Delivery Van\" by evan.hiltz, \"2001 Crown Victoria Taxi Game Prop\" by haoliu95 (re-oriented, re-painted and simplified). Photo textures and skies from Poly Haven (CC0).", 12, MUTE))
+	d_body.add_child(_lbl("Vehicles from Sketchfab, CC BY 4.0: \"Generic passenger car pack\" by comrade1280, \"Generic Town Bus\" by own.guest, \"European Delivery Van\" by evan.hiltz, \"2001 Crown Victoria Taxi Game Prop\" by haoliu95 (re-oriented, re-painted and simplified). Trees and lamps from Sketchfab, CC BY 4.0: \"Oak tree\", \"Pine Tree\" and \"Coconut Palm\" by evolveduk, \"Poplar tree\" by evseevdaniil0011, \"Street Lamp\" by bez_glaza. Photo textures and skies from Poly Haven (CC0).", 12, MUTE))
 	drawer.visible = true; tip.visible = false
 
 func open_city() -> void:

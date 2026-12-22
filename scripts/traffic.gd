@@ -119,7 +119,8 @@ func build(n_cars: int, n_people: int) -> void:
 		var ri: int = street[rng.randi() % street.size()]
 		var car := {"kind": k, "m": m, "i": idx[m], "r": ri, "s": rng.randf() * roads[ri].len, "dir": 1 if rng.randf() < 0.5 else -1,
 			"v": (4.5 + rng.randf()) if k == "bus" else (6 + rng.randf() * 3.5), "cur": 0.0, "inside": 0.0, "pos": Vector3.ZERO, "yaw": 0.0, "snap": true}
-		mm_cars[m].set_instance_color(idx[m], c)
+		# the real models carry their own paint; white leaves it (and the lights) untouched
+		mm_cars[m].set_instance_color(idx[m], c if m.begins_with("draw:") else Color.WHITE)
 		idx[m] += 1
 		cars.append(car)
 	mm_people = MultiMesh.new(); mm_people.transform_format = MultiMesh.TRANSFORM_3D; mm_people.use_colors = true; mm_people.use_custom_data = true; mm_people.mesh = _person_mesh(); mm_people.instance_count = n_people

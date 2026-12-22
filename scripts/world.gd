@@ -151,6 +151,16 @@ func _lamps(lamps: Array) -> void:
 	st.append_from(Geo.box(0.9, 0.07, 0.07), 0, Transform3D(Basis(), Vector3(0.45, 3.55, 0)))
 	var pole := st.commit()
 	var head := Geo.box(0.5, 0.08, 0.22)
+	# the real street lamp (models/props/lamp.glb, CC BY): its lens glows at night; the pools of light move under it
+	var real: ArrayMesh = null if (OS.has_feature("mobile") and Settings.level() == 0) else Models.mesh("res://models/props/lamp.glb")
+	var pool_x := 1.6
+	if real != null:
+		real = real.duplicate() as ArrayMesh
+		var li := Models.surface_named(real, "light")
+		var hm0 := ShaderMaterial.new(); hm0.shader = preload("res://shaders/lamphead.gdshader")
+		if li >= 0: real.surface_set_material(li, hm0)
+		pole = real
+		pool_x = 0.9
 	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.mesh = pole; mm.instance_count = lamps.size()
 	var mh := MultiMesh.new(); mh.transform_format = MultiMesh.TRANSFORM_3D; mh.mesh = head; mh.instance_count = lamps.size()
 	for i in range(lamps.size()):
@@ -160,14 +170,17 @@ func _lamps(lamps: Array) -> void:
 		mh.set_instance_transform(i, tr * Transform3D(Basis(), Vector3(0.85, 3.5, 0)))
 	var a1 := MultiMeshInstance3D.new(); a1.multimesh = mm; a1.material_override = Geo.mat(0x26303f, 0.6, 0.4); root.add_child(a1)
 	var hm := ShaderMaterial.new(); hm.shader = preload("res://shaders/lamphead.gdshader")
-	var a2 := MultiMeshInstance3D.new(); a2.multimesh = mh; a2.material_override = hm; a2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; root.add_child(a2)
+	if real != null:
+		a1.material_override = null
+	else:
+		var a2 := MultiMeshInstance3D.new(); a2.multimesh = mh; a2.material_override = hm; a2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; root.add_child(a2)
 	# the pool of light each lamp throws on the ground at night
 	var pool := QuadMesh.new(); pool.size = Vector2(11.0, 11.0); pool.orientation = PlaneMesh.FACE_Y
 	var mp := MultiMesh.new(); mp.transform_format = MultiMesh.TRANSFORM_3D; mp.mesh = pool; mp.instance_count = lamps.size()
 	for i in range(lamps.size()):
 		var p: Vector2 = lamps[i][0]; var a: float = lamps[i][1]
 		var tr := Transform3D(Basis(Vector3.UP, -a), Vector3(p.x, 0, p.y))
-		mp.set_instance_transform(i, tr * Transform3D(Basis(), Vector3(1.6, 0.14, 0)))
+		mp.set_instance_transform(i, tr * Transform3D(Basis(), Vector3(pool_x, 0.14, 0)))
 	var pm := ShaderMaterial.new(); pm.shader = preload("res://shaders/lightpool.gdshader")
 	var a3 := MultiMeshInstance3D.new(); a3.multimesh = mp; a3.material_override = pm; a3.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	a3.visibility_range_end = 700.0
